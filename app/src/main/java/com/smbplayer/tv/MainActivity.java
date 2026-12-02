@@ -2258,7 +2258,7 @@ public final class MainActivity extends Activity {
                 case 3:showChoices("播放结束",new String[]{"顺序播放","单集循环","列表循环"},Math.floorMod(settings.getInt("loop",0),3),i->settings.edit().putInt("loop",i).apply());break;
                 case 4:showCompatibilitySettings();break;
                 case 5:showUpdatePage();break;
-                case 6:showSettingsInfo("关于","smbplayer 1.2.6");break;
+                case 6:showSettingsInfo("关于","smbplayer 1.2.8");break;
                 default:break;
             }
         });

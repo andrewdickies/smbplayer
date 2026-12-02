@@ -16,13 +16,13 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Locale;
 
-/** Manual update check against the project's GitHub releases. */
+/** Manual update check against the project's Gitee releases. */
 final class UpdateChecker {
     static final int INSTALL_STARTED = 0;
     static final int INSTALL_NEED_PERMISSION = 1;
     static final int INSTALL_FAILED = 2;
 
-    private static final String API = "https://api.github.com/repos/andrewdickies/smbplayer/releases/latest";
+    private static final String API = "https://gitee.com/api/v5/repos/suhangdd/smbplayer/releases?per_page=50";
     private static final String USER_AGENT = "smbplayer-updater";
 
     interface Progress { void onProgress(long read, long total); }
@@ -40,33 +40,44 @@ final class UpdateChecker {
         HttpURLConnection connection = open(API);
         try {
             int code = connection.getResponseCode();
-            String body = read(connection.getInputStream(), 1024 * 1024);
-            if (code != 200) throw new IOException("GitHub 返回 " + code);
-            JSONObject json = new JSONObject(body);
-            Release release = new Release();
-            release.version = json.optString("tag_name", "").replaceFirst("^[vV]", "");
-            release.notes = json.optString("body", "").trim();
-            JSONArray assets = json.optJSONArray("assets");
-            if (assets == null) throw new IOException("更新信息缺少安装包");
-            for (int i = 0; i < assets.length(); i++) {
-                JSONObject asset = assets.getJSONObject(i);
-                String name = asset.optString("name", "");
-                if (name.endsWith("-armeabi-v7a.apk")) {
-                    release.apkName = name;
-                    release.apkUrl = asset.optString("browser_download_url", "");
-                    release.apkSize = asset.optLong("size", 0);
-                } else if ("SHA256SUMS".equals(name)) {
-                    release.sumsUrl = asset.optString("browser_download_url", "");
-                }
+            String body = read(connection.getInputStream(), 2 * 1024 * 1024);
+            if (code != 200) throw new IOException("Gitee 返回 " + code);
+            JSONArray releases = new JSONArray(body);
+            Release best = null;
+            for (int i = 0; i < releases.length(); i++) {
+                JSONObject json = releases.getJSONObject(i);
+                if (json.optBoolean("prerelease", false)) continue;
+                Release release = parse(json);
+                if (release != null && (best == null || isNewer(release.version, best.version))) best = release;
             }
-            if (release.version.isEmpty() || release.apkUrl.isEmpty() || release.sumsUrl.isEmpty())
-                throw new IOException("更新信息不完整");
-            return release;
+            if (best == null) throw new IOException("没有可用的发行版");
+            return best;
         } catch (org.json.JSONException error) {
             throw new IOException("更新信息解析失败", error);
         } finally {
             connection.disconnect();
         }
+    }
+
+    private static Release parse(JSONObject json) throws org.json.JSONException {
+        Release release = new Release();
+        release.version = json.optString("tag_name", "").replaceFirst("^[vV]", "");
+        release.notes = json.optString("body", "").trim();
+        JSONArray assets = json.optJSONArray("assets");
+        if (assets == null) return null;
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject asset = assets.getJSONObject(i);
+            String name = asset.optString("name", "");
+            if (name.endsWith("-armeabi-v7a.apk")) {
+                release.apkName = name;
+                release.apkUrl = asset.optString("browser_download_url", "");
+                release.apkSize = asset.optLong("size", 0);
+            } else if ("SHA256SUMS".equals(name)) {
+                release.sumsUrl = asset.optString("browser_download_url", "");
+            }
+        }
+        if (release.version.isEmpty() || release.apkUrl.isEmpty() || release.sumsUrl.isEmpty()) return null;
+        return release;
     }
 
     static boolean isNewer(String remote, String current) {
@@ -102,6 +113,7 @@ final class UpdateChecker {
             if (code != 200) throw new IOException("下载返回 " + code);
             long total = connection.getContentLength();
             if (total <= 0) total = release.apkSize;
+            if (release.apkSize <= 0) release.apkSize = total;
             try (InputStream in = connection.getInputStream(); OutputStream out = new FileOutputStream(temp)) {
                 byte[] buffer = new byte[16384];
                 long read = 0;
@@ -205,7 +217,7 @@ final class UpdateChecker {
         connection.setConnectTimeout(10000);
         connection.setReadTimeout(30000);
         connection.setRequestProperty("User-Agent", USER_AGENT);
-        connection.setRequestProperty("Accept", "application/vnd.github+json");
+        connection.setRequestProperty("Accept", "application/json");
         connection.setInstanceFollowRedirects(true);
         return connection;
     }
