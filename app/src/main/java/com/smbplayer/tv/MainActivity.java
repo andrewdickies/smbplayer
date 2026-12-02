@@ -2375,7 +2375,6 @@ public final class MainActivity extends Activity {
                         notes.setText(found.notes.isEmpty()?"新版本已发布。":found.notes);
                         notes.setVisibility(View.VISIBLE);
                         install.setVisibility(View.VISIBLE);
-                        install.requestFocus();
                     });
                 },"update-check").start();
             };

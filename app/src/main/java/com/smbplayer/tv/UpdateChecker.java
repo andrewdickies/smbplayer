@@ -90,7 +90,11 @@ final class UpdateChecker {
         File directory = new File(context.getCacheDir(), "updates");
         if (!directory.exists() && !directory.mkdirs()) throw new IOException("无法创建下载目录");
         File target = new File(directory, release.apkName);
-        if (target.isFile() && target.length() == release.apkSize) return target;
+        String expected = expectedHash(release);
+        if (expected == null) throw new IOException("更新包缺少校验文件");
+        if (target.isFile() && target.length() == release.apkSize && expected.equalsIgnoreCase(sha256(target)))
+            return target;
+        if (target.exists()) target.delete();
         File temp = new File(directory, release.apkName + ".part");
         HttpURLConnection connection = open(release.apkUrl);
         try {
@@ -114,11 +118,6 @@ final class UpdateChecker {
             }
         } finally {
             connection.disconnect();
-        }
-        String expected = expectedHash(release);
-        if (expected == null) {
-            temp.delete();
-            throw new IOException("更新包缺少校验文件");
         }
         String actual = sha256(temp);
         if (!expected.equalsIgnoreCase(actual)) {
