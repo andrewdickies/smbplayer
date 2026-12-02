@@ -44,6 +44,10 @@ final class ActionIcon extends Drawable {
             case "pip":
                 c.drawRoundRect(3,5,21,19,1,1,p);
                 p.setStyle(Paint.Style.FILL);c.drawRoundRect(12,12,19,17,1,1,p);break;
+            case "volume":
+                path(c,3,9,7,9,12,5,12,19,7,15,3,15);
+                c.drawArc(new RectF(12,8,20,16),-50,100,false,p);
+                c.drawArc(new RectF(14,5,26,19),-55,110,false,p);break;
             case "more":p.setStyle(Paint.Style.FILL);for(int x=5;x<=19;x+=7)c.drawCircle(x,12,1.6f,p);break;
             case "music":
                 path(c,9,17,9,6,19,3,19,14);p.setStyle(Paint.Style.FILL);c.drawOval(4,15,10,20,p);c.drawOval(14,12,20,17,p);break;

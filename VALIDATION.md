@@ -1,3 +1,11 @@
+# 1.2.6 验证记录
+
+- 在 Redmi K30（Android 12 / MIUI 13，1080 × 2400）覆盖安装 1.2.6，`dumpsys package` 显示 `versionName=1.2.6`。
+- 音乐页：控制栏中“音量”按钮位于“下一首”之后，点击后弹出“音量 55%”滑条；按一次遥控器右键变为 60%，`cmd media_session volume --stream 3 --get` 返回 `volume is 90 in range [0..150]`。此前的 50% 调节也已确认对应 75/150。
+- 视频页：底栏“音量”按钮位于“选集”之后，点击后弹出“音量 60%”滑条；按一次右键变为 65%，系统媒体音量为 98/150。
+- 两处滑条均按 5% 步进，拖动可连续调节；`dumpsys audio` 可见来自 `com.smbplayer.tv` 的 `setStreamVolume(stream:STREAM_MUSIC ...)` 调用，说明调节的是系统媒体流而非应用内增益。
+- release 构建与 lintVitalRelease 通过，APK 为 1.2.6 / versionCode 126，armeabi-v7a，43437140 字节，SHA-256 `0d5cd0c2cbf2636be0b590e455ba67c0d570972db1ab0d26bbcb1d12569c9f2d`。
+
 # 1.2.4 验证记录
 
 - 在 Redmi K30（Android 12 / MIUI 13，1080 × 2400）覆盖安装 1.2.3 升级到 1.2.4，本地测试目录放入三首带内嵌歌词的 MP3 与一首带 `LYRICS` 标签的 FLAC。

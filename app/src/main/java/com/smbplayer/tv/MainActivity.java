@@ -162,6 +162,7 @@ public final class MainActivity extends Activity {
     private TextView playbackStatus;
     private Button pause;
     private SeekBar timeline;
+    private Button volumeButton;
     private List<long[]> cachedTimeline = java.util.Collections.emptyList();
     private Button more;
     private Button playlist;
@@ -1599,6 +1600,7 @@ public final class MainActivity extends Activity {
         pause = iconButton("pause","暂停", this::togglePlayback);
         setPlaybackButton(true);
         playlist = iconButton("list","选集", this::showPlaylist);
+        volumeButton = iconButton("volume","音量", this::showVolumeSlider);
         more = iconButton("more","更多", this::showPlaybackOptions);
         aspectButton = iconButton("fit","比例", this::showAspectOptions);
         speedButton = iconButton("speed",speedLabel(), this::showSpeed);
@@ -2217,14 +2219,14 @@ public final class MainActivity extends Activity {
     }
 
     private void updateQueueButtons() {
-        if(pause==null||playlist==null||aspectButton==null||speedButton==null||pipButton==null||more==null)return;
+        if(pause==null||playlist==null||volumeButton==null||aspectButton==null||speedButton==null||pipButton==null||more==null)return;
         Button[] buttons=videoButtons();
         for(int i=0;i<buttons.length;i++) {Button b=buttons[i];b.setNextFocusLeftId(buttons[Math.max(0,i-1)].getId());b.setNextFocusRightId(buttons[Math.min(buttons.length-1,i+1)].getId());b.setNextFocusDownId(b.getId());}
     }
 
     private Button[] videoButtons(){
-        return supportsPip()?new Button[]{pause,playlist,aspectButton,speedButton,pipButton,more}
-                :new Button[]{pause,playlist,aspectButton,speedButton,more};
+        return supportsPip()?new Button[]{pause,playlist,volumeButton,aspectButton,speedButton,pipButton,more}
+                :new Button[]{pause,playlist,volumeButton,aspectButton,speedButton,more};
     }
 
     private String loopLabel(){return new String[]{"顺序播放","单集循环","列表循环"}[playing?Math.max(0,playbackLoop):Math.floorMod(settings.getInt("loop",0),3)];}
@@ -2256,7 +2258,7 @@ public final class MainActivity extends Activity {
                 case 3:showChoices("播放结束",new String[]{"顺序播放","单集循环","列表循环"},Math.floorMod(settings.getInt("loop",0),3),i->settings.edit().putInt("loop",i).apply());break;
                 case 4:showCompatibilitySettings();break;
                 case 5:showUpdatePage();break;
-                case 6:showSettingsInfo("关于","smbplayer 1.2.5");break;
+                case 6:showSettingsInfo("关于","smbplayer 1.2.6");break;
                 default:break;
             }
         });
@@ -2491,6 +2493,12 @@ public final class MainActivity extends Activity {
     }
 
     private String speedLabel() { return String.format(Locale.ROOT,"%s×",new java.text.DecimalFormat("0.##").format(settings.getInt("speedSteps",20)/20f)); }
+
+    void showVolumeSlider() {
+        int step = Math.round(VolumeControl.percent(this) / 5f);
+        showSlider("音量", 20, step, value -> (value * 5) + "%",
+                value -> VolumeControl.setPercent(this, value * 5));
+    }
 
     private void showSpeed() {
         int[] steps = {15, 20, 30, 40, 50, 60};

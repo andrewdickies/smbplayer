@@ -400,12 +400,14 @@ final class MusicViewer implements AutoCloseable {
         stop=host.iconButton("stop","停止",this::stopPlayback);controls.addView(stop);
         Button next=host.iconButton("next","下一首",()->change(1,false));
         controls.addView(next);
+        Button volume=host.iconButton("volume","音量",host::showVolumeSlider);
+        controls.addView(volume);
         modes=host.iconButton("sequence","顺序播放",this::cycleMode);controls.addView(modes);
         follow=host.iconButton("target","回到当前句",()->{setFollowing(true);play.requestFocusFromTouch();});controls.addView(follow);
         follow.setVisibility(View.GONE);
         queueButton=host.iconButton("list","播放队列",this::toggleQueue);
         controls.addView(queueButton);
-        for(Button button:new Button[]{previous,play,stop,next,modes,follow,queueButton}){
+        for(Button button:new Button[]{previous,play,stop,next,volume,modes,follow,queueButton}){
             button.setNextFocusUpId(progress.getId());
             LinearLayout.LayoutParams size=(LinearLayout.LayoutParams)button.getLayoutParams();
             size.setMargins(host.dp(4),0,host.dp(4),0);
