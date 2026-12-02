@@ -50,6 +50,7 @@ final class MusicViewer implements AutoCloseable {
     private long bufferingSince;
     private final Map<String,String> songTitles=new HashMap<>(),songArtists=new HashMap<>();
     private List<Lyrics.Line> lyrics = Collections.emptyList();
+    private boolean lyricsSynced = true;
     private BaseAdapter adapter;
     private MusicPlaybackService playback;
     private MusicPlaybackService.Source source;
@@ -676,7 +677,7 @@ final class MusicViewer implements AutoCloseable {
             if(confirm){if(down&&event.getRepeatCount()==0)toggle();return true;}
             return false;
         }
-        if(progress.hasFocus()&&code==KeyEvent.KEYCODE_DPAD_UP&&!lyrics.isEmpty()){
+        if(progress.hasFocus()&&code==KeyEvent.KEYCODE_DPAD_UP&&!lyrics.isEmpty()&&lyricsSynced){
             if(down){
                 lyricsView.smoothScrollBy(0,0);
                 setFollowing(false);
@@ -734,7 +735,7 @@ final class MusicViewer implements AutoCloseable {
         cover.setImageDrawable(new ActionIcon("music"));
         artworkBackground.setImageDrawable(null);
         time.setText("00:00 / —");progress.setEnabled(false);
-        lyrics=Collections.emptyList();activeLine=-1;lyricTime=-1;lyricSeekTarget=-1;
+        lyrics=Collections.emptyList();lyricsSynced=true;activeLine=-1;lyricTime=-1;lyricSeekTarget=-1;
         adapter.notifyDataSetChanged();lyricsView.setVisibility(View.GONE);setFollowing(true);
         paused=playback.paused();root.setKeepScreenOn(!paused);host.updateIcon(play,paused?"play":"pause",paused?"播放":"暂停");
         syncLayout();
@@ -742,9 +743,16 @@ final class MusicViewer implements AutoCloseable {
         List<MainActivity.Entry> lyricFiles=new ArrayList<>(sidecars);
         job=worker.submit(()->{
             List<Lyrics.Line> lines=readLyrics(song,lyricFiles);
+            boolean synced=true;
+            if(lines.isEmpty()){
+                EmbeddedLyrics.Result embedded=readEmbeddedLyrics(song);
+                if(embedded!=null&&!embedded.isEmpty()){lines=embedded.lines;synced=embedded.synced;}
+            }
+            final List<Lyrics.Line> result=lines;
+            final boolean timed=synced;
             ui.post(()->{
                 if(closed||token!=generation)return;
-                lyrics=lines;adapter.notifyDataSetChanged();syncLayout();
+                lyrics=result;lyricsSynced=timed;adapter.notifyDataSetChanged();syncLayout();
             });
             readMetadata(song,bridge,token);
         });
@@ -753,7 +761,8 @@ final class MusicViewer implements AutoCloseable {
     }
 
     private List<Lyrics.Line> readLyrics(MainActivity.Entry song,List<MainActivity.Entry> files){
-        String stem=song.name.substring(0,song.name.lastIndexOf('.'));
+        int dot=song.name.lastIndexOf('.');
+        String stem=dot>0?song.name.substring(0,dot):song.name;
         for(MainActivity.Entry entry:files)if(entry.name.equalsIgnoreCase(stem+".lrc")){
             try(InputStream in=playback.openAuxiliary(entry);ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] bytes=new byte[8192];int n;
@@ -762,6 +771,14 @@ final class MusicViewer implements AutoCloseable {
             }catch(IOException|RuntimeException ignored){return Collections.emptyList();}
         }
         return Collections.emptyList();
+    }
+
+    private EmbeddedLyrics.Result readEmbeddedLyrics(MainActivity.Entry song){
+        try(InputStream in=playback.openAuxiliary(song)){
+            return EmbeddedLyrics.read(in);
+        }catch(IOException|RuntimeException ignored){
+            return null;
+        }
     }
 
     private void readMetadata(MainActivity.Entry song,SmbPlaybackServer bridge,int token){
@@ -875,6 +892,7 @@ final class MusicViewer implements AutoCloseable {
     }
 
     private void updateLyrics(long position){
+        if(!lyricsSynced)return;
         int left=0,right=lyrics.size();
         while(left<right){int mid=(left+right)/2;if(lyrics.get(mid).millis<=position)left=mid+1;else right=mid;}
         int current=left-1;
@@ -923,7 +941,7 @@ final class MusicViewer implements AutoCloseable {
     private void setFollowing(boolean value){
         boolean resume=value&&!automatic;
         automatic=value;
-        follow.setVisibility(value||lyrics.isEmpty()?View.GONE:View.VISIBLE);
+        follow.setVisibility(value||lyrics.isEmpty()||!lyricsSynced?View.GONE:View.VISIBLE);
         if(value){
             lyricCursor=-1;
             lyricsView.setFocusable(false);
@@ -933,7 +951,7 @@ final class MusicViewer implements AutoCloseable {
         if(!value)cancelAutoHide();else scheduleHide();
     }
     private void seekLyric(int index){
-        if(index<0||index>=lyrics.size())return;
+        if(!lyricsSynced||index<0||index>=lyrics.size())return;
         seek(lyrics.get(index).millis);
         setFollowing(true);
         if(controlsShown)play.requestFocusFromTouch();

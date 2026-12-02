@@ -1,3 +1,13 @@
+# 1.2.4 验证记录
+
+- 在 Redmi K30（Android 12 / MIUI 13，1080 × 2400）覆盖安装 1.2.3 升级到 1.2.4，本地测试目录放入三首带内嵌歌词的 MP3 与一首带 `LYRICS` 标签的 FLAC。
+- MP3 `SYLT`：右侧显示 5 句内嵌逐句歌词，高亮随播放推进；点击第五句后播放位置跳到 18 秒，高亮同步到第五句。
+- MP3 `USLT`：显示 5 行整段歌词，无高亮、无自动滚动，符合无时间戳歌词的预期。
+- 同名 LRC + `SYLT` 同时存在：显示 LRC 的 4 句，内嵌 `SYLT` 被忽略，优先级正确。
+- FLAC `LYRICS`：显示 3 行内嵌歌词，标题和歌手取自文件标签。
+- 播放中连续按 6 次下一首，进程 PID 保持 22930 不变，`logcat -b crash` 无新记录；1.2.3 的切歌闪退未复现。
+- release 构建与 lintVitalRelease 通过，APK 为 1.2.4 / versionCode 124，armeabi-v7a，43436988 字节。
+
 # 1.2.3 验证记录
 
 - 在 16th Plus（Android 8.1）上复现 1.2.2 的切歌闪退：SMB 音乐目录播放中按下一首，约 28 ms 后抛出 `IllegalStateException: can't get VLCObject instance`（`MediaPlayer.getTime`），进程退出。日志显示旧播放器刚释放，进度刷新仍在读取它。
