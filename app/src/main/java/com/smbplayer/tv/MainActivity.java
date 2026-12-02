@@ -2337,12 +2337,13 @@ public final class MainActivity extends Activity {
             LinearLayout content=column(); scroll.addView(content);
             page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
             TextView status=text("正在检查更新…",24);
+            status.setPadding(0,0,0,dp(8));
+            page.addView(status,page.getChildCount()-1);
             TextView notes=text("",20); notes.setPadding(0,dp(12),0,0); notes.setVisibility(View.GONE);
             Button retry=button("重新检查",()->{});
             Button install=button("下载并安装",()->{});
             Button permission=button("打开安装权限设置",()->UpdateChecker.openInstallPermission(this));
             install.setVisibility(View.GONE); permission.setVisibility(View.GONE);
-            content.addView(status);
             content.addView(notes);
             content.addView(retry,updateRowParams());
             content.addView(install,updateRowParams());
