@@ -1,3 +1,13 @@
+# 1.2.8 验证记录
+
+- Redmi K30（Android 12 / MIUI 13）全程媒体音量保持 `STREAM_MUSIC 0/150`，检查更新、下载和安装过程无声音输出。
+- 先安装 1.2.7 测试构建，设置页手动检查更新，Gitee 返回“发现新版本 1.2.8（当前 1.2.7）”，更新说明完整显示。
+- 点击“下载并安装”后从 Gitee 下载 43.4MB，界面显示进度到 83%（实测速度约 1.7MB/s），随后拉起 MIUI 系统安装器，显示“1.2.7 -> 1.2.8”。
+- 确认安装后 `dumpsys package` 显示 `versionCode=128`、`versionName=1.2.8`；应用正常启动，进程 PID 13139，`logcat -b crash` 无记录。
+- 缓存中的 APK 为 43437132 字节，SHA-256 `5084411a6b64718f02bc40442acfe0e9d7001bee6f2388845b123590e0e01e9a`，与发布用 `SHA256SUMS` 一致。
+- 升级后再次检查更新，显示“当前已是最新版本 1.2.8”。
+- Gitee 发行版 `v1.2.8` 已上传 APK、`SHA256SUMS`、`mapping.txt`；release 构建与 lintVitalRelease 通过。
+
 # 1.2.6 验证记录
 
 - 在 Redmi K30（Android 12 / MIUI 13，1080 × 2400）覆盖安装 1.2.6，`dumpsys package` 显示 `versionName=1.2.6`。
