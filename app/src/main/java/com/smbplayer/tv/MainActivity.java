@@ -12,6 +12,7 @@ import android.net.Uri;
 import android.provider.DocumentsContract;
 import java.io.InputStream;
 import java.io.IOException;
+import java.io.File;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.os.Bundle;
@@ -2247,14 +2248,15 @@ public final class MainActivity extends Activity {
 
     private void showAppSettings() {
         settingsParents.clear(); settingsRenderer=null; settingsPage=true;
-        showItems("设置",new String[]{"续播方式","快进 / 快退步长","默认字幕大小","播放结束","兼容性设置","关于"},choice->{
+        showItems("设置",new String[]{"续播方式","快进 / 快退步长","默认字幕大小","播放结束","兼容性设置","检查更新","关于"},choice->{
             switch(choice) {
                 case 0:showChoices("续播方式",new String[]{"关闭","自动继续","询问是否继续"},resumeMode(),i->settings.edit().putInt("resumeMode",i).apply());break;
                 case 1:showChoices("快进 / 快退步长",new String[]{"10 秒","30 秒"},seekStep()==30000?1:0,i->settings.edit().putInt("seekStep",i==1?30:10).apply());break;
                 case 2:showSubtitleSize();break;
                 case 3:showChoices("播放结束",new String[]{"顺序播放","单集循环","列表循环"},Math.floorMod(settings.getInt("loop",0),3),i->settings.edit().putInt("loop",i).apply());break;
                 case 4:showCompatibilitySettings();break;
-                case 5:showSettingsInfo("关于","smbplayer 1.2.4");break;
+                case 5:showUpdatePage();break;
+                case 6:showSettingsInfo("关于","smbplayer 1.2.5");break;
                 default:break;
             }
         });
@@ -2319,6 +2321,105 @@ public final class MainActivity extends Activity {
 
     private void showSettingsInfo(String title,String message) {
         pushSettingsPage(()->{LinearLayout page=settingsSurface(title); ScrollView scroll=new ScrollView(this);TextView info=text(message,24);info.setPadding(0,dp(12),0,dp(12));scroll.addView(info);page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));pagePreferredFocus=((LinearLayout)page.getChildAt(0)).getChildAt(0);pagePreferredFocus.requestFocusFromTouch();});
+    }
+
+    private LinearLayout.LayoutParams updateRowParams() {
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,dp(56));
+        params.topMargin=dp(10);
+        return params;
+    }
+
+    private void showUpdatePage() {
+        pushSettingsPage(()->{
+            LinearLayout page=settingsSurface("检查更新");
+            Button back=(Button)((LinearLayout)page.getChildAt(0)).getChildAt(0);
+            ScrollView scroll=new ScrollView(this); scroll.setFocusable(false);
+            LinearLayout content=column(); scroll.addView(content);
+            page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+            TextView status=text("正在检查更新…",24);
+            TextView notes=text("",20); notes.setPadding(0,dp(12),0,0); notes.setVisibility(View.GONE);
+            Button retry=button("重新检查",()->{});
+            Button install=button("下载并安装",()->{});
+            Button permission=button("打开安装权限设置",()->UpdateChecker.openInstallPermission(this));
+            install.setVisibility(View.GONE); permission.setVisibility(View.GONE);
+            content.addView(status);
+            content.addView(notes);
+            content.addView(retry,updateRowParams());
+            content.addView(install,updateRowParams());
+            content.addView(permission,updateRowParams());
+            final UpdateChecker.Release[] pending={null};
+            Runnable[] check=new Runnable[1];
+            Runnable[] download=new Runnable[1];
+            check[0]=()->{
+                status.setText("正在检查更新…");
+                notes.setText(""); notes.setVisibility(View.GONE);
+                install.setVisibility(View.GONE); permission.setVisibility(View.GONE);
+                retry.setEnabled(false); retry.setText("正在检查…");
+                new Thread(()->{
+                    UpdateChecker.Release release=null; String error=null;
+                    try{release=UpdateChecker.latest();}catch(Exception failure){error=failure.getMessage();}
+                    final UpdateChecker.Release found=release;
+                    final String message=error;
+                    runOnUiThread(()->{
+                        if(!status.isAttachedToWindow())return;
+                        retry.setEnabled(true); retry.setText("重新检查");
+                        if(message!=null){status.setText("检查失败："+message);return;}
+                        String current=UpdateChecker.currentVersion(this);
+                        if(found==null||!UpdateChecker.isNewer(found.version,current)){
+                            status.setText("当前已是最新版本 "+current);
+                            return;
+                        }
+                        pending[0]=found;
+                        status.setText("发现新版本 "+found.version+"（当前 "+current+"）");
+                        notes.setText(found.notes.isEmpty()?"新版本已发布。":found.notes);
+                        notes.setVisibility(View.VISIBLE);
+                        install.setVisibility(View.VISIBLE);
+                        install.requestFocus();
+                    });
+                },"update-check").start();
+            };
+            download[0]=()->{
+                UpdateChecker.Release release=pending[0];
+                if(release==null)return;
+                install.setEnabled(false); retry.setEnabled(false);
+                status.setText("准备下载 "+release.apkName);
+                new Thread(()->{
+                    File file=null; String error=null;
+                    try{
+                        file=UpdateChecker.download(this,release,(read,total)->runOnUiThread(()->{
+                            if(!status.isAttachedToWindow())return;
+                            int percent=total>0?(int)(read*100/total):0;
+                            status.setText("正在下载 "+release.version+"  "+percent+"%");
+                        }));
+                    }catch(Exception failure){error=failure.getMessage();}
+                    final File downloaded=file;
+                    final String message=error;
+                    runOnUiThread(()->{
+                        if(!status.isAttachedToWindow())return;
+                        install.setEnabled(true); retry.setEnabled(true);
+                        if(message!=null){status.setText("下载失败："+message);return;}
+                        status.setText("校验通过，正在打开系统安装器…");
+                        int result=UpdateChecker.install(this,downloaded);
+                        if(result==UpdateChecker.INSTALL_NEED_PERMISSION){
+                            status.setText("需要允许 smbplayer 安装未知应用；授权后返回这里再点“下载并安装”。");
+                            permission.setVisibility(View.VISIBLE);
+                            permission.requestFocus();
+                        }else if(result==UpdateChecker.INSTALL_STARTED){
+                            status.setText("已打开系统安装器，请按提示完成安装。");
+                        }else{
+                            status.setText("无法打开系统安装器，请检查系统设置。");
+                        }
+                    });
+                },"update-download").start();
+            };
+            retry.setOnClickListener(view->check[0].run());
+            install.setOnClickListener(view->download[0].run());
+            back.setNextFocusDownId(retry.getId());
+            retry.setNextFocusUpId(back.getId());
+            pagePreferredFocus=retry;
+            retry.requestFocusFromTouch();
+            check[0].run();
+        });
     }
 
     private void showPlaybackOptions() {

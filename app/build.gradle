@@ -6,8 +6,8 @@ android {
         applicationId 'com.smbplayer.tv'
         minSdk 23
         targetSdk 34
-        versionCode 124
-        versionName '1.2.4'
+        versionCode 125
+        versionName '1.2.5'
         ndk { abiFilters 'armeabi-v7a' }
     }
     compileOptions {

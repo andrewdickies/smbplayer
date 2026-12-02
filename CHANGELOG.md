@@ -1,5 +1,11 @@
 # 更新记录
 
+## 1.2.5
+
+- 设置中增加手动“检查更新”：读取 GitHub 最新 release，显示新版本号与更新说明。
+- 下载更新包后按同一 release 的 `SHA256SUMS` 校验，校验失败不安装；下载文件通过应用内 ContentProvider 交给系统安装器。
+- 不做启动自动检查，也不会自动下载；安装仍需用户在系统安装界面确认。
+
 ## 1.2.4
 
 - 音乐支持读取歌曲文件内嵌歌词：MP3 的 ID3 `USLT` / `SYLT`，FLAC 的 `LYRICS` / `UNSYNCEDLYRICS`。
