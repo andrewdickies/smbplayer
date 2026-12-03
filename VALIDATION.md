@@ -1,3 +1,10 @@
+# 1.2.9 验证记录
+
+- Redmi K30（Android 12 / MIUI 13）安装 1.2.9，音乐页和视频页的音量对话框都只剩一条水平滑条，不再显示“音量”标题和百分比文字。
+- 音乐页从 0% 起按两次右键到 10%，`cmd media_session volume --stream 3 --get` 返回 `volume is 15 in range [0..150]`，滑条位置同步变化。
+- 视频页打开同一滑条，界面无文字，播放控制栏保持在背景中；两处都复用同一个 `showVolumeSlider`。
+- release 构建与 lintVitalRelease 通过，APK 为 1.2.9 / versionCode 129，armeabi-v7a，43437139 字节，SHA-256 `8a0cd0a76eaf2083af9c05aacce6d9335b9baa097924b8d587813a43b843e894`。
+
 # 1.2.8 验证记录
 
 - Redmi K30（Android 12 / MIUI 13）全程媒体音量保持 `STREAM_MUSIC 0/150`，检查更新、下载和安装过程无声音输出。

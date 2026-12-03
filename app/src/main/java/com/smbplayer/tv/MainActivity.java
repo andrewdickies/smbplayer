@@ -2258,7 +2258,7 @@ public final class MainActivity extends Activity {
                 case 3:showChoices("播放结束",new String[]{"顺序播放","单集循环","列表循环"},Math.floorMod(settings.getInt("loop",0),3),i->settings.edit().putInt("loop",i).apply());break;
                 case 4:showCompatibilitySettings();break;
                 case 5:showUpdatePage();break;
-                case 6:showSettingsInfo("关于","smbplayer 1.2.8");break;
+                case 6:showSettingsInfo("关于","smbplayer 1.2.9");break;
                 default:break;
             }
         });
@@ -2496,8 +2496,31 @@ public final class MainActivity extends Activity {
 
     void showVolumeSlider() {
         int step = Math.round(VolumeControl.percent(this) / 5f);
-        showSlider("音量", 20, step, value -> (value * 5) + "%",
-                value -> VolumeControl.setPercent(this, value * 5));
+        SeekBar slider = new SeekBar(this);
+        slider.setMax(20);
+        slider.setProgress(step);
+        slider.setKeyProgressIncrement(1);
+        slider.setContentDescription("音量");
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (fromUser) VolumeControl.setPercent(MainActivity.this, progress * 5);
+            }
+        });
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.HORIZONTAL);
+        content.setPadding(dp(22), dp(8), dp(22), dp(8));
+        content.addView(slider, new LinearLayout.LayoutParams(-1, dp(44)));
+        AlertDialog dialog = new AlertDialog.Builder(this).setView(content).create();
+        showPlaybackDialog(dialog);
+        slider.requestFocusFromTouch();
+        slider.setNextFocusUpId(slider.getId());
+        slider.setNextFocusDownId(slider.getId());
+        if (dialog.getWindow() != null) {
+            int width = Math.min(dp(420), getResources().getDisplayMetrics().widthPixels - dp(80));
+            dialog.getWindow().setLayout(width, android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+        }
     }
 
     private void showSpeed() {
