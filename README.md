@@ -5,7 +5,7 @@
 ![ABI](https://img.shields.io/badge/ABI-armeabi--v7a-38bdb6)
 ![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
 
-**简单看个片。** 面向遥控器的 Android TV 播放器，专注自定义端口 SMB，以及用户指定的本地 / USB 文件夹。
+面向遥控器的 Android TV 播放器，专注自定义端口 SMB，以及用户指定的本地 / USB 文件夹。
 
 [English](docs/README.en.md) · [构建与 CI](#构建) · [参与开发](CONTRIBUTING.md) · [更新记录](CHANGELOG.md) · [问题反馈](https://github.com/andrewdickies/smbplayer/issues)
 
