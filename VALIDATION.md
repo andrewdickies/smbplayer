@@ -1,3 +1,11 @@
+# 1.3.2 验证记录
+
+- Redmi K30（Android 12 / MIUI 13）覆盖安装 1.3.2，`dumpsys package` 显示 `versionCode=132 versionName=1.3.2`。
+- 检查更新日志（`setprop log.tag.SmbPlayerUpdate VERBOSE`）同时出现两个源：`gitee.com releases=5`、`api.github.com releases=12`，并按版本比较取更高者（`api.github.com older 1.3.1`），界面显示“当前已是最新版本 1.3.2”。
+- 修复过程中发现 ABI 匹配回归：安装包名 `smbplayer-v1.3.2-armeabi-v7a.apk` 里的 `armeabi-v7a` 自身带连字符，按最后一个 `-` 切分会得到 `v7a`，导致所有发行版的安装包都被判为不兼容、两个源都报“暂时没有可用的发行版”。改为按 `Build.SUPPORTED_ABIS` 逐个后缀匹配后恢复正常，并增加“跳过某发行版”的日志。
+- “关于”页原先写死 `smbplayer 1.2.9`，改为读取当前版本，验证显示 `smbplayer 1.3.2`。
+- release 构建与 lintVitalRelease 通过，APK 为 1.3.2 / versionCode 132，armeabi-v7a。
+
 # 1.3.1 验证记录
 
 - 1.3.0 在 Redmi K30 上点“检查更新”复现报错：`检查失败：Attempt to invoke virtual method 'boolean java.lang.String.isEmpty()' on a null object reference`。原因是 v1.3.0 发行版只上传了 `SHA256SUMS-1.3.0`，`UpdateChecker.parse` 找不到名为 `SHA256SUMS` 的附件，`sumsUrl` 保持 null 后调用 `isEmpty()`。

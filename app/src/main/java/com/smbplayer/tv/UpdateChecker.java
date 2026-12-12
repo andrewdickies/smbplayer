@@ -16,14 +16,22 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Locale;
 
-/** Manual update check against the project's Gitee releases. */
+/** Manual update check: Gitee first, GitHub as a mirror; both are compared by version. */
 final class UpdateChecker {
     static final int INSTALL_STARTED = 0;
     static final int INSTALL_NEED_PERMISSION = 1;
     static final int INSTALL_FAILED = 2;
 
-    private static final String API = "https://gitee.com/api/v5/repos/suhangdd/smbplayer/releases?per_page=50";
+    private static final String[] SOURCES = {
+            "https://gitee.com/api/v5/repos/suhangdd/smbplayer/releases?per_page=50",
+            "https://api.github.com/repos/andrewdickies/smbplayer/releases?per_page=50"
+    };
     private static final String USER_AGENT = "smbplayer-updater";
+    private static final String TAG = "SmbPlayerUpdate";
+    private static final String NETWORK_ERROR = "网络连接不可用，请检查网络后重试";
+    private static final String SERVER_ERROR = "更新服务器暂时无响应，请稍后重试";
+    private static final String PARSE_ERROR = "更新信息暂时无法读取，请稍后重试";
+    private static final String EMPTY_ERROR = "暂时没有可用的发行版";
 
     interface Progress { void onProgress(long read, long total); }
 
@@ -37,56 +45,112 @@ final class UpdateChecker {
     }
 
     static Release latest() throws IOException {
-        HttpURLConnection connection = open(API);
-        try {
-            int code = connection.getResponseCode();
-            String body = read(connection.getInputStream(), 2 * 1024 * 1024);
-            if (code != 200) throw new IOException("Gitee 返回 " + code);
-            JSONArray releases = new JSONArray(body);
-            Release best = null;
-            for (int i = 0; i < releases.length(); i++) {
-                JSONObject json = releases.getJSONObject(i);
-                if (json.optBoolean("prerelease", false)) continue;
-                Release release;
-                try {
-                    release = parse(json);
-                } catch (RuntimeException broken) {
-                    continue;
-                }
-                if (release != null && (best == null || isNewer(release.version, best.version))) best = release;
+        Release best = null;
+        IOException failure = null;
+        for (String source : SOURCES) {
+            try {
+                Release found = newest(load(source));
+                if (found != null && (best == null || isNewer(found.version, best.version))) best = found;
+                else if (found != null) log(host(source) + " older " + found.version);
+            } catch (IOException error) {
+                log(host(source) + " failed: " + error.getMessage());
+                failure = error;
             }
-            if (best == null) throw new IOException("没有可用的发行版");
-            return best;
-        } catch (org.json.JSONException error) {
-            throw new IOException("更新信息解析失败", error);
-        } finally {
-            connection.disconnect();
         }
+        if (best != null) return best;
+        throw failure != null ? failure : new IOException(EMPTY_ERROR);
+    }
+
+    private static Release newest(java.util.List<Release> releases) {
+        Release best = null;
+        for (Release release : releases) {
+            if (best == null || isNewer(release.version, best.version)) best = release;
+        }
+        return best;
+    }
+
+    private static java.util.List<Release> load(String api) throws IOException {
+        String body = fetch(api);
+        java.util.List<Release> releases = new java.util.ArrayList<>();
+        try {
+            JSONArray array = new JSONArray(body);
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject json = array.optJSONObject(i);
+                if (json == null || json.optBoolean("prerelease", false)) continue;
+                try {
+                    Release release = parse(json);
+                    if (release != null) releases.add(release);
+                    else log("skip " + json.optString("tag_name", "?") + " (no usable apk/sums)");
+                } catch (RuntimeException | org.json.JSONException broken) {
+                    log("skip release: " + broken);
+                }
+            }
+        } catch (org.json.JSONException error) {
+            throw new IOException(PARSE_ERROR, error);
+        }
+        log(host(api) + " releases=" + releases.size());
+        if (releases.isEmpty()) throw new IOException(EMPTY_ERROR);
+        return releases;
     }
 
     private static Release parse(JSONObject json) throws org.json.JSONException {
+        String version = json.optString("tag_name", "").replaceFirst("^[vV]", "").trim();
+        if (isBlank(version) || version.indexOf('-') >= 0) return null;
         Release release = new Release();
-        release.version = json.optString("tag_name", "").replaceFirst("^[vV]", "");
+        release.version = version;
         release.notes = json.optString("body", "").trim();
         JSONArray assets = json.optJSONArray("assets");
         if (assets == null) return null;
+        int bestRank = Integer.MAX_VALUE;
         for (int i = 0; i < assets.length(); i++) {
-            JSONObject asset = assets.getJSONObject(i);
+            JSONObject asset = assets.optJSONObject(i);
+            if (asset == null) continue;
             String name = asset.optString("name", "");
-            if (name.endsWith("-armeabi-v7a.apk")) {
+            if (name.endsWith(".apk")) {
+                int rank = abiRank(name);
+                String url = asset.optString("browser_download_url", "");
+                if (rank < 0 || rank >= bestRank || isBlank(url)) continue;
+                bestRank = rank;
                 release.apkName = name;
-                release.apkUrl = asset.optString("browser_download_url", "");
+                release.apkUrl = url;
                 release.apkSize = asset.optLong("size", 0);
-            } else if ("SHA256SUMS".equals(name) || name.startsWith("SHA256SUMS")) {
-                if (release.sumsUrl == null || "SHA256SUMS".equals(name)) release.sumsUrl = asset.optString("browser_download_url", "");
+            } else if (name.startsWith("SHA256SUMS")) {
+                if (release.sumsUrl == null || "SHA256SUMS".equals(name))
+                    release.sumsUrl = asset.optString("browser_download_url", "");
             }
         }
-        if (isBlank(release.version) || isBlank(release.apkUrl) || isBlank(release.sumsUrl)) return null;
+        if (isBlank(release.apkUrl) || isBlank(release.sumsUrl)) return null;
         return release;
+    }
+
+    /** Assets are named smbplayer-v1.3.2-&lt;abi&gt;.apk; rank the ones this device can run. */
+    private static int abiRank(String name) {
+        String base = name.endsWith(".apk") ? name.substring(0, name.length() - 4) : name;
+        String[] supported = android.os.Build.SUPPORTED_ABIS;
+        if (supported != null) {
+            // ABI names can contain '-', so match the whole supported suffix instead of splitting.
+            for (int i = 0; i < supported.length; i++)
+                if (base.endsWith("-" + supported[i])) return i;
+        }
+        return -1;
     }
 
     private static boolean isBlank(String value) {
         return value == null || value.isEmpty();
+    }
+
+    private static String host(String url) {
+        try {
+            String value = url.replaceFirst("^https?://", "");
+            int cut = value.indexOf('/');
+            return cut > 0 ? value.substring(0, cut) : value;
+        } catch (RuntimeException ignored) {
+            return url;
+        }
+    }
+
+    private static void log(String message) {
+        android.util.Log.println(android.util.Log.VERBOSE, TAG, message);
     }
 
     static boolean isNewer(String remote, String current) {
@@ -116,10 +180,38 @@ final class UpdateChecker {
             return target;
         if (target.exists()) target.delete();
         File temp = new File(directory, release.apkName + ".part");
-        HttpURLConnection connection = open(release.apkUrl);
+        IOException failure = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                fetchApk(release, temp, progress);
+                failure = null;
+                break;
+            } catch (IOException error) {
+                failure = error;
+                log("download attempt " + (attempt + 1) + " failed: " + error.getMessage());
+                if (temp.exists() && !temp.delete()) temp.deleteOnExit();
+                sleep(700);
+            }
+        }
+        if (failure != null) throw failure;
+        String actual = sha256(temp);
+        if (!expected.equalsIgnoreCase(actual)) {
+            temp.delete();
+            throw new IOException("更新包校验失败，请重试");
+        }
+        if (!temp.renameTo(target)) {
+            temp.delete();
+            throw new IOException("无法保存更新包");
+        }
+        return target;
+    }
+
+    private static void fetchApk(Release release, File temp, Progress progress) throws IOException {
+        HttpURLConnection connection = null;
         try {
+            connection = open(release.apkUrl);
             int code = connection.getResponseCode();
-            if (code != 200) throw new IOException("下载返回 " + code);
+            if (code != 200) throw new IOException(SERVER_ERROR);
             long total = connection.getContentLength();
             if (total <= 0) total = release.apkSize;
             if (release.apkSize <= 0) release.apkSize = total;
@@ -137,19 +229,12 @@ final class UpdateChecker {
                     }
                 }
             }
+        } catch (java.net.UnknownHostException | java.net.ConnectException | java.net.SocketTimeoutException
+                | javax.net.ssl.SSLException error) {
+            throw new IOException(NETWORK_ERROR, error);
         } finally {
-            connection.disconnect();
+            if (connection != null) connection.disconnect();
         }
-        String actual = sha256(temp);
-        if (!expected.equalsIgnoreCase(actual)) {
-            temp.delete();
-            throw new IOException("更新包校验失败");
-        }
-        if (!temp.renameTo(target)) {
-            temp.delete();
-            throw new IOException("无法保存更新包");
-        }
-        return target;
     }
 
     static int install(Context context, File apk) {
@@ -179,18 +264,12 @@ final class UpdateChecker {
     }
 
     private static String expectedHash(Release release) throws IOException {
-        HttpURLConnection connection = open(release.sumsUrl);
-        try {
-            if (connection.getResponseCode() != 200) return null;
-            String sums = read(connection.getInputStream(), 64 * 1024);
-            for (String line : sums.split("\\r?\\n")) {
-                String[] parts = line.trim().split("\\s+");
-                if (parts.length >= 2 && parts[1].equalsIgnoreCase(release.apkName)) return parts[0];
-            }
-            return null;
-        } finally {
-            connection.disconnect();
+        String sums = fetch(release.sumsUrl);
+        for (String line : sums.split("\\r?\\n")) {
+            String[] parts = line.trim().split("\\s+");
+            if (parts.length >= 2 && parts[1].equalsIgnoreCase(release.apkName)) return parts[0];
         }
+        return null;
     }
 
     private static String sha256(File file) throws IOException {
@@ -221,10 +300,46 @@ final class UpdateChecker {
         }
     }
 
+    private static String fetch(String url) throws IOException {
+        IOException failure = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                return fetchOnce(url);
+            } catch (IOException error) {
+                failure = error;
+                if (attempt == 0) sleep(700);
+            }
+        }
+        throw failure != null ? failure : new IOException(NETWORK_ERROR);
+    }
+
+    private static String fetchOnce(String url) throws IOException {
+        HttpURLConnection connection = null;
+        try {
+            connection = open(url);
+            int code = connection.getResponseCode();
+            if (code != 200) throw new IOException(SERVER_ERROR);
+            return read(connection.getInputStream(), 2 * 1024 * 1024);
+        } catch (java.net.UnknownHostException | java.net.ConnectException | java.net.SocketTimeoutException
+                | javax.net.ssl.SSLException error) {
+            throw new IOException(NETWORK_ERROR, error);
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private static void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     private static HttpURLConnection open(String url) throws IOException {
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
-        connection.setConnectTimeout(10000);
-        connection.setReadTimeout(30000);
+        connection.setConnectTimeout(8000);
+        connection.setReadTimeout(20000);
         connection.setRequestProperty("User-Agent", USER_AGENT);
         connection.setRequestProperty("Accept", "application/json");
         connection.setInstanceFollowRedirects(true);
