@@ -1,3 +1,11 @@
+# 1.3.1 验证记录
+
+- 1.3.0 在 Redmi K30 上点“检查更新”复现报错：`检查失败：Attempt to invoke virtual method 'boolean java.lang.String.isEmpty()' on a null object reference`。原因是 v1.3.0 发行版只上传了 `SHA256SUMS-1.3.0`，`UpdateChecker.parse` 找不到名为 `SHA256SUMS` 的附件，`sumsUrl` 保持 null 后调用 `isEmpty()`。
+- 先给 v1.3.0 发行版补上名为 `SHA256SUMS` 的校验附件，同一台机器上 1.3.0 再次检查返回“当前已是最新版本 1.3.0”，不再报错。
+- 1.3.1 中把校验附件匹配改为 `SHA256SUMS` 或 `SHA256SUMS` 前缀，空值统一用 `isBlank` 判断，并对单个发行版的解析异常做跳过处理。
+- 安装 1.3.1 后检查更新返回“当前已是最新版本 1.3.1”；把设备回退到 1.3.0 再检查，正确提示发现 1.3.1 并显示更新说明。
+- release 构建与 lintVitalRelease 通过，APK 为 1.3.1 / versionCode 131，armeabi-v7a，43437138 字节，SHA-256 `68034896dfd52c8974b8ed13209c9bdc537fd7abf27e4812a0789b5f750a17f1`。
+
 # 1.3.0 验证记录
 
 - Redmi K30（Android 12 / MIUI 13）覆盖安装 1.3.0，`dumpsys package` 显示 `versionName=1.3.0`；测试曲目为本地目录下 `RequestedSong.mp3` 与同名 83 行 LRC，开启 `setprop log.tag.SmbPlayerLyrics VERBOSE` 读取逐句日志。

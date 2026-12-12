@@ -47,7 +47,12 @@ final class UpdateChecker {
             for (int i = 0; i < releases.length(); i++) {
                 JSONObject json = releases.getJSONObject(i);
                 if (json.optBoolean("prerelease", false)) continue;
-                Release release = parse(json);
+                Release release;
+                try {
+                    release = parse(json);
+                } catch (RuntimeException broken) {
+                    continue;
+                }
                 if (release != null && (best == null || isNewer(release.version, best.version))) best = release;
             }
             if (best == null) throw new IOException("没有可用的发行版");
@@ -72,12 +77,16 @@ final class UpdateChecker {
                 release.apkName = name;
                 release.apkUrl = asset.optString("browser_download_url", "");
                 release.apkSize = asset.optLong("size", 0);
-            } else if ("SHA256SUMS".equals(name)) {
-                release.sumsUrl = asset.optString("browser_download_url", "");
+            } else if ("SHA256SUMS".equals(name) || name.startsWith("SHA256SUMS")) {
+                if (release.sumsUrl == null || "SHA256SUMS".equals(name)) release.sumsUrl = asset.optString("browser_download_url", "");
             }
         }
-        if (release.version.isEmpty() || release.apkUrl.isEmpty() || release.sumsUrl.isEmpty()) return null;
+        if (isBlank(release.version) || isBlank(release.apkUrl) || isBlank(release.sumsUrl)) return null;
         return release;
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isEmpty();
     }
 
     static boolean isNewer(String remote, String current) {
