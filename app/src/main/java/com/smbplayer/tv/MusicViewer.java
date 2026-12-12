@@ -106,6 +106,14 @@ final class MusicViewer implements AutoCloseable {
     private long lyricTime=-1, lyricSeekTarget=-1, lyricSeekStarted;
     private boolean dragging, automatic=true, paused, ended, closed;
     private Future<?> job;
+    private static final long FOLLOW_RESUME_DELAY=8000;
+    private final Runnable scrollLyricsTask=this::scrollLyrics;
+    private final Runnable resumeFollow=new Runnable(){
+        @Override public void run(){
+            if(closed||queueOpen||lyricCursor>=0||automatic)return;
+            setFollowing(true);
+        }
+    };
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if(closed)return;
@@ -244,9 +252,17 @@ final class MusicViewer implements AutoCloseable {
         lyricsView.setFadingEdgeLength(host.dp(22));
         lyricsView.setOnScrollListener(new AbsListView.OnScrollListener(){
             @Override public void onScrollStateChanged(AbsListView view,int state){
-                if(state==SCROLL_STATE_TOUCH_SCROLL)setFollowing(false);
+                if(state==SCROLL_STATE_TOUCH_SCROLL){
+                    setFollowing(false);
+                    ui.removeCallbacks(resumeFollow);
+                }else if(state==SCROLL_STATE_IDLE&&!automatic&&lyricCursor<0&&!queueOpen){
+                    ui.removeCallbacks(resumeFollow);
+                    ui.postDelayed(resumeFollow,FOLLOW_RESUME_DELAY);
+                }
             }
-            @Override public void onScroll(AbsListView view,int first,int count,int total){}
+            @Override public void onScroll(AbsListView view,int first,int count,int total){
+                if(lyricsSynced&&!lyrics.isEmpty())refreshLyricRows();
+            }
         });
         lyricsView.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
             if(b-t==ob-ot)return;
@@ -344,6 +360,7 @@ final class MusicViewer implements AutoCloseable {
                 line.setPadding(host.dp(16),host.dp(10),host.dp(16),host.dp(10));
                 line.setGravity(Gravity.CENTER);
                 line.setText(lyrics.get(pos).text);
+                line.setTag(pos);
                 styleLyric(line,pos);
                 return line;
             }
@@ -755,6 +772,7 @@ final class MusicViewer implements AutoCloseable {
             ui.post(()->{
                 if(closed||token!=generation)return;
                 lyrics=result;lyricsSynced=timed;adapter.notifyDataSetChanged();syncLayout();
+                ui.post(()->{if(closed||token!=generation)return;syncActiveLine();});
             });
             readMetadata(song,bridge,token);
         });
@@ -889,15 +907,19 @@ final class MusicViewer implements AutoCloseable {
             lyricTime=elapsed<2500?Math.max(lyricSeekTarget,reported):reported;
             lyricSeekTarget=-1;
         }
-        lyricTime=Math.max(lyricTime,reported);
+        if(reported+3000<lyricTime)lyricTime=reported;else lyricTime=Math.max(lyricTime,reported);
         updateLyrics(lyricTime);
     }
 
-    private void updateLyrics(long position){
-        if(!lyricsSynced)return;
+    private int lineAt(long position){
         int left=0,right=lyrics.size();
         while(left<right){int mid=(left+right)/2;if(lyrics.get(mid).millis<=position)left=mid+1;else right=mid;}
-        int current=left-1;
+        return left-1;
+    }
+
+    private void updateLyrics(long position){
+        if(!lyricsSynced||lyrics.isEmpty())return;
+        int current=lineAt(position);
         if(current==activeLine)return;
         activeLine=current;
         if(android.util.Log.isLoggable("SmbPlayerLyrics",android.util.Log.VERBOSE))
@@ -906,10 +928,20 @@ final class MusicViewer implements AutoCloseable {
         if(automatic&&!queueOpen)scrollLyrics();
     }
 
+    /** Recompute the highlight after the lyric list itself changed. */
+    private void syncActiveLine(){
+        if(!lyricsSynced||lyrics.isEmpty()){refreshLyricRows();return;}
+        activeLine=lineAt(Math.max(0,lyricTime));
+        refreshLyricRows();
+        if(automatic&&!queueOpen)scrollLyrics();
+    }
+
     private void refreshLyricRows(){
         for(int i=0;i<lyricsView.getChildCount();i++){
-            TextView row=(TextView)lyricsView.getChildAt(i);
-            styleLyric(row,lyricsView.getFirstVisiblePosition()+i);
+            View child=lyricsView.getChildAt(i);
+            Object tag=child.getTag();
+            if(child instanceof TextView&&tag instanceof Integer)
+                styleLyric((TextView)child,(Integer)tag);
         }
     }
 
@@ -930,19 +962,39 @@ final class MusicViewer implements AutoCloseable {
         refreshLyricRows();
     }
     private void scrollLyrics(){
-        if(paneMoving||activeLine<0||!lyricsView.isShown()||lyricsView.getHeight()==0)return;
+        if(activeLine<0||!lyricsView.isShown()||lyricsView.getHeight()==0)return;
+        if(paneMoving){ui.removeCallbacks(scrollLyricsTask);ui.postDelayed(scrollLyricsTask,150);return;}
         int first=lyricsView.getFirstVisiblePosition();
         View row=lyricsView.getChildAt(activeLine-first);
-        if(row!=null){
-            int offset=row.getTop()+row.getHeight()/2-lyricsView.getHeight()/2;
-            if(Math.abs(offset)>1)lyricsView.smoothScrollBy(offset,300);
-        } else if(activeLine==lyricsView.getLastVisiblePosition()+1||activeLine==first-1){
-            lyricsView.smoothScrollToPositionFromTop(activeLine,0,300);
-        } else lyricsView.setSelectionFromTop(activeLine,0);
+        if(row==null){jumpToActive();return;}
+        int offset=row.getTop()+row.getHeight()/2-lyricsView.getHeight()/2;
+        if(Math.abs(offset)<=1)return;
+        if(Math.abs(offset)>lyricsView.getHeight())jumpToActive();
+        else lyricsView.smoothScrollBy(offset,300);
+    }
+
+    /** Put the highlight back on screen when the list drifted away from it. */
+    private void jumpToActive(){
+        if(activeLine<0||activeLine>=lyrics.size())return;
+        lyricsView.setSelection(activeLine);
+        lyricsView.post(new Runnable(){
+            @Override public void run(){
+                if(closed)return;
+                int first=lyricsView.getFirstVisiblePosition();
+                View row=lyricsView.getChildAt(activeLine-first);
+                if(row!=null){
+                    int offset=row.getTop()+row.getHeight()/2-lyricsView.getHeight()/2;
+                    if(Math.abs(offset)>1)lyricsView.scrollListBy(offset);
+                }
+                refreshLyricRows();
+            }
+        });
+        refreshLyricRows();
     }
     private void setFollowing(boolean value){
         boolean resume=value&&!automatic;
         automatic=value;
+        ui.removeCallbacks(resumeFollow);
         follow.setVisibility(value||lyrics.isEmpty()||!lyricsSynced?View.GONE:View.VISIBLE);
         if(value){
             lyricCursor=-1;
