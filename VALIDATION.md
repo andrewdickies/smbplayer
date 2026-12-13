@@ -4,6 +4,9 @@
 - 检查更新日志（`setprop log.tag.SmbPlayerUpdate VERBOSE`）同时出现两个源：`gitee.com releases=5`、`api.github.com releases=12`，并按版本比较取更高者（`api.github.com older 1.3.1`），界面显示“当前已是最新版本 1.3.2”。
 - 修复过程中发现 ABI 匹配回归：安装包名 `smbplayer-v1.3.2-armeabi-v7a.apk` 里的 `armeabi-v7a` 自身带连字符，按最后一个 `-` 切分会得到 `v7a`，导致所有发行版的安装包都被判为不兼容、两个源都报“暂时没有可用的发行版”。改为按 `Build.SUPPORTED_ABIS` 逐个后缀匹配后恢复正常，并增加“跳过某发行版”的日志。
 - “关于”页原先写死 `smbplayer 1.2.9`，改为读取当前版本，验证显示 `smbplayer 1.3.2`。
+- 离线场景由用户在 K30 上手动关网络后确认：界面给出“网络连接不可用”的提示，不再抛异常栈。
+- 1.3.2 完整升级链路（1.3.1 → 1.3.2）：K30 上回退安装 1.3.1，点“检查更新”显示“发现新版本 1.3.2（当前 1.3.1）”；点“下载并安装”后进度到 54% →完成，设备缓存 `cache/updates/smbplayer-v1.3.2-armeabi-v7a.apk` 为 43,453,526 字节、SHA-256 `26a6a8acc7b60412b0126c268341ac9eecb56cf13461316335221a099e229a36`，与发行版 `SHA256SUMS` 完全一致；随后拉起 MIUI 安装器显示“1.3.1 -> 1.3.2，43.5MB”，安装后 `versionName=1.3.2`，再次检查显示“当前已是最新版本 1.3.2”。
+- 发行页说明正文里带有 `## 1.3.2` 标题行，应用内会原样显示成 Markdown 记号；已把 Gitee 与 GitHub 的发行说明改为纯列表文本。
 - release 构建与 lintVitalRelease 通过，APK 为 1.3.2 / versionCode 132，armeabi-v7a。
 
 # 1.3.1 验证记录
