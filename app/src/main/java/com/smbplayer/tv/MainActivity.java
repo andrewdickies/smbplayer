@@ -643,10 +643,8 @@ public final class MainActivity extends Activity {
     }
 
     private void hideSource(org.json.JSONObject item) {
-        withPin(() -> {
-            markPrivate(sourcePrivacyKey(item), item.optString("name"), item.optString("url"), true, item.optString("id"));
-            showHome(item.optString("kind"), "已移入隐私列表");
-        });
+        markPrivate(sourcePrivacyKey(item), item.optString("name"), item.optString("url"), true, item.optString("id"));
+        showHome(item.optString("kind"), "已移入隐私列表");
     }
 
     private void manageHomeSource(org.json.JSONObject item) {
@@ -3550,11 +3548,13 @@ public final class MainActivity extends Activity {
     }
 
     private void changePrivacy(Entry entry,String key,boolean marked){
-        withPin(()->{
-            if(marked)removePrivacyRecords(key,false);
-            else markPrivate(key,entry.name,entry.url,entry.folder,homeFocusId);
-            if(privateFileTarget!=null&&marked)showPrivateIndex();else renderBrowser("",true);
-        });
+        if(marked){
+            removePrivacyRecords(key,false);
+            if(privateFileTarget!=null)showPrivateIndex();else renderBrowser("",true);
+            return;
+        }
+        markPrivate(key,entry.name,entry.url,entry.folder,homeFocusId);
+        renderBrowser("",true);
     }
 
     private boolean canManage(Entry entry){
