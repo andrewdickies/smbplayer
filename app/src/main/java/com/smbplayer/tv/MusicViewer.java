@@ -253,7 +253,7 @@ final class MusicViewer implements AutoCloseable {
         paneSwap.setFocusable(false);
         paneSwapBar=new FrameLayout(host);
         paneSwapBar.setFocusable(false);
-        paneSwapBar.addView(paneSwap,new FrameLayout.LayoutParams(host.dp(44),host.dp(44),Gravity.CENTER));
+        paneSwapBar.addView(paneSwap,new FrameLayout.LayoutParams(host.dp(52),host.dp(52),Gravity.CENTER));
         panesSwapped=host.musicPanesSwapped();
         applyPanes();
         lyricsView=new LyricsPanel(host);
@@ -488,7 +488,7 @@ final class MusicViewer implements AutoCloseable {
         body.removeAllViews();
         LinearLayout.LayoutParams infoSpace=new LinearLayout.LayoutParams(0,-1,1);
         LinearLayout.LayoutParams lyricRegion=new LinearLayout.LayoutParams(0,-1,1.35f);
-        LinearLayout.LayoutParams swapSpace=new LinearLayout.LayoutParams(host.dp(48),-1);
+        LinearLayout.LayoutParams swapSpace=new LinearLayout.LayoutParams(host.dp(60),-1);
         if(panesSwapped){
             body.addView(rightPane,lyricRegion);
             body.addView(paneSwapBar,swapSpace);

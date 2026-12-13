@@ -57,6 +57,7 @@ public final class MainActivity extends Activity {
     static final int SECONDARY = 0xffaebbc0;
     private static final int SURFACE = 0xff1b2327;
     private final ExecutorService network = Executors.newSingleThreadExecutor();
+    private final ExecutorService pins = Executors.newSingleThreadExecutor();
     private final ExecutorService previews = new java.util.concurrent.ThreadPoolExecutor(
             1, 1, 0, java.util.concurrent.TimeUnit.MILLISECONDS,
             new java.util.concurrent.ArrayBlockingQueue<>(12),
@@ -3286,9 +3287,12 @@ public final class MainActivity extends Activity {
 
     private void checkPin(String pin,boolean create,Runnable granted){
         int token=request,epoch=pinEpoch;
-        network.execute(()->{
+        pins.execute(()->{
+            long started=android.os.SystemClock.elapsedRealtime();
             boolean success=false;
             try{success=(!create||!privateLibrary.hasPin())&&privateLibrary.verify(pin,create);}catch(Exception ignored){}
+            if(android.util.Log.isLoggable("SmbPlayerPrivacy",android.util.Log.DEBUG))
+                android.util.Log.d("SmbPlayerPrivacy","verify ms="+(android.os.SystemClock.elapsedRealtime()-started)+" ok="+success);
             boolean verified=success;
             ui.post(()->{
                 if(token!=request||epoch!=pinEpoch||!foreground||isFinishing()||isDestroyed()||screenOff)return;
