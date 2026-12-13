@@ -23,24 +23,25 @@ final class MusicViewer implements AutoCloseable {
     private final FrameLayout rightPane;
     private final LinearLayout queuePanel;
     private final Runnable fitPane;
-    private android.animation.ValueAnimator paneMotion;
-    private boolean paneControls;
-    private boolean paneReady;
-    private boolean paneMoving;
-    private int paneTopInset=-1, paneBottomInset=-1;
+    private final Button paneSwap;
+    private final FrameLayout paneSwapBar;
+    private boolean panesSwapped;
     private final TextView title, artist, time, bufferingRate;
     private final ImageView cover, artworkBackground;
     private final android.animation.ValueAnimator coverRotation;
     private float coverAngle;
-    private final ListView lyricsView, queueView;
+    private final LyricsPanel lyricsView;
+    private final ListView queueView;
     private final SeekBar progress;
     private final Button play, stop, follow, modes, queueButton;
+    private Button backButton;
     private boolean queueOpen, controlsShown=true, seekPreview;
     private boolean controlsBeforeQueue;
     private long previewTarget=-1, previewOrigin=-1, previewDeadline;
     private final Runnable autoHide=()->{if(canAutoHide())hideControls();};
     private final Set<Integer> heldKeys=new HashSet<>();
     private boolean touchActive;
+    private boolean lyricTouch;
     private final Runnable hideSeekPreview=this::hideSeekPreview;
     private long exitAt;
     private long cacheDuration, lastCacheRefresh;
@@ -51,7 +52,6 @@ final class MusicViewer implements AutoCloseable {
     private final Map<String,String> songTitles=new HashMap<>(),songArtists=new HashMap<>();
     private List<Lyrics.Line> lyrics = Collections.emptyList();
     private boolean lyricsSynced = true;
-    private BaseAdapter adapter;
     private MusicPlaybackService playback;
     private MusicPlaybackService.Source source;
     private boolean stopped, privatePlayback;
@@ -107,7 +107,6 @@ final class MusicViewer implements AutoCloseable {
     private boolean dragging, automatic=true, paused, ended, closed;
     private Future<?> job;
     private static final long FOLLOW_RESUME_DELAY=8000;
-    private final Runnable scrollLyricsTask=this::scrollLyrics;
     private final Runnable resumeFollow=new Runnable(){
         @Override public void run(){
             if(closed||queueOpen||lyricCursor>=0||automatic)return;
@@ -136,6 +135,7 @@ final class MusicViewer implements AutoCloseable {
 
     MusicViewer(MainActivity host,List<MainActivity.Entry> songs,List<MainActivity.Entry> sidecars,int index) {
         this.host=host;this.songs=new ArrayList<>(songs);this.sidecars=new ArrayList<>(sidecars);this.index=index;
+        mode=host.musicLoopMode();
         source=MusicPlaybackService.Source.from(host.musicContext());privatePlayback=host.isPrivatePlayback();
         FrameLayout screen=new FrameLayout(host);
         screen.setBackgroundColor(0xff121212);
@@ -148,11 +148,23 @@ final class MusicViewer implements AutoCloseable {
             @Override public boolean dispatchTouchEvent(MotionEvent event){
                 int action=event.getActionMasked();
                 if(action==MotionEvent.ACTION_DOWN){
+                    if(controlsShown&&backButton!=null&&inView(backButton,event.getX(),event.getY())){
+                        host.closeMediaViewer();
+                        return true;
+                    }
+                    lyricTouch=lyricsView!=null&&lyricsView.getVisibility()==View.VISIBLE&&!queueOpen
+                            &&event.getY()>=host.dp(70)
+                            &&inView(lyricsView,event.getX(),event.getY());
                     touchActive=true;
                     cancelAutoHide();
                 }else if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
                     touchActive=false;
                     scheduleHide();
+                }
+                if(lyricTouch&&lyricsView!=null){
+                    boolean handled=lyricsView.dispatchTouchEvent(event);
+                    if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)lyricTouch=false;
+                    return handled;
                 }
                 return super.dispatchTouchEvent(event);
             }
@@ -169,14 +181,14 @@ final class MusicViewer implements AutoCloseable {
         chrome.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         top=new LinearLayout(host);
         top.setClickable(true);top.setFocusable(false);
-        top.addView(host.iconButton("back","返回目录",host::closeMediaViewer));
+        backButton=host.iconButton("back","返回目录",host::closeMediaViewer);
+        top.addView(backButton);
         chrome.addView(top);
         chrome.addView(new Space(host),new LinearLayout.LayoutParams(1,0,1));
         LinearLayout bottomControls=new LinearLayout(host);
         bottomControls.setOrientation(LinearLayout.VERTICAL);
         chrome.addView(bottomControls);
         info=new LinearLayout(host);info.setOrientation(LinearLayout.VERTICAL);info.setGravity(Gravity.CENTER);
-        body.addView(info,new LinearLayout.LayoutParams(0,-1,1));
         cover=new ImageView(host){
             @Override protected void onDraw(Canvas canvas){
                 int save=canvas.save();
@@ -237,38 +249,27 @@ final class MusicViewer implements AutoCloseable {
         artist.setOnClickListener(v->toggleControls());
         info.setFocusable(false);title.setFocusable(false);artist.setFocusable(false);
         rightPane=new FrameLayout(host);
-        body.addView(rightPane,new LinearLayout.LayoutParams(0,-1,1.35f));
-        lyricsView=new ListView(host){
-            @Override public boolean onTouchEvent(MotionEvent event){
-                if(event.getActionMasked()==MotionEvent.ACTION_DOWN)smoothScrollBy(0,0);
-                return super.onTouchEvent(event);
+        paneSwap=host.iconButton("swap","交换封面与歌词位置",this::togglePanes);
+        paneSwap.setFocusable(false);
+        paneSwapBar=new FrameLayout(host);
+        paneSwapBar.setFocusable(false);
+        paneSwapBar.addView(paneSwap,new FrameLayout.LayoutParams(host.dp(44),host.dp(44),Gravity.CENTER));
+        panesSwapped=host.musicPanesSwapped();
+        applyPanes();
+        lyricsView=new LyricsPanel(host);
+        lyricsView.setListener(new LyricsPanel.Listener(){
+            @Override public void onTap(){
+                if(controlsShown)return;
+                showControls(true);
             }
-        };
-        lyricsView.setDivider(null);
-        lyricsView.setFocusable(false);
-        lyricsView.setClipToPadding(false);
-        lyricsView.setVerticalScrollBarEnabled(false);
-        lyricsView.setVerticalFadingEdgeEnabled(true);
-        lyricsView.setFadingEdgeLength(host.dp(22));
-        lyricsView.setOnScrollListener(new AbsListView.OnScrollListener(){
-            @Override public void onScrollStateChanged(AbsListView view,int state){
-                if(state==SCROLL_STATE_TOUCH_SCROLL){
-                    setFollowing(false);
-                    ui.removeCallbacks(resumeFollow);
-                }else if(state==SCROLL_STATE_IDLE&&!automatic&&lyricCursor<0&&!queueOpen){
-                    ui.removeCallbacks(resumeFollow);
-                    ui.postDelayed(resumeFollow,FOLLOW_RESUME_DELAY);
-                }
+            @Override public void onLineTap(int index){
+                if(controlsShown)seekLyric(index);
             }
-            @Override public void onScroll(AbsListView view,int first,int count,int total){
-                if(lyricsSynced&&!lyrics.isEmpty())refreshLyricRows();
+            @Override public void onUserScroll(){setFollowing(false);}
+            @Override public void onScrollIdle(){
+                ui.removeCallbacks(resumeFollow);
+                ui.postDelayed(resumeFollow,FOLLOW_RESUME_DELAY);
             }
-        });
-        lyricsView.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
-            if(b-t==ob-ot)return;
-            int space=Math.max(0,(b-t)/2-host.dp(24));
-            lyricsView.setPadding(0,space,0,space);
-            if(!paneMoving&&automatic&&activeLine>=0)lyricsView.post(this::scrollLyrics);
         });
         FrameLayout.LayoutParams lyricSpace=new FrameLayout.LayoutParams(-1,-1);
         rightPane.addView(lyricsView,lyricSpace);
@@ -300,45 +301,14 @@ final class MusicViewer implements AutoCloseable {
             // The content can lay out before the overlaid controls on the first frame.
             if(visibleControls&&bottomControls.getHeight()<=0)return;
             int reserved=bottomControls.getHeight()+host.dp(8);
-            int topInset=Math.min(host.dp(56),height/10);
+            int topInset=Math.max(top.getHeight()+host.dp(6),Math.min(host.dp(56),height/10));
             int bottomInset=visibleControls?Math.max(topInset,reserved):topInset;
-            boolean controlsChanged=paneReady&&paneControls!=visibleControls;
-            if(!paneReady||controlsChanged||paneTopInset!=topInset||paneBottomInset!=bottomInset){
-                if(paneMotion!=null){paneMotion.removeAllListeners();paneMotion.cancel();}
-                paneControls=visibleControls;
-                paneTopInset=topInset;paneBottomInset=bottomInset;
+            if(lyricSpace.topMargin!=topInset||lyricSpace.bottomMargin!=bottomInset){
                 lyricSpace.topMargin=topInset;
-                int from=lyricSpace.bottomMargin;
-                if(!controlsChanged){
-                    paneMoving=false;
-                    lyricSpace.bottomMargin=bottomInset;
-                    lyricsView.setLayoutParams(lyricSpace);
-                    info.setPadding(0,topInset,0,bottomInset);
-                    fitCover.run();
-                    paneReady=true;
-                }else{
-                    paneMoving=true;
-                    paneMotion=android.animation.ValueAnimator.ofInt(from,bottomInset);
-                    paneMotion.setDuration(220);
-                    paneMotion.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
-                    paneMotion.addUpdateListener(animation->{
-                        lyricSpace.bottomMargin=(int)animation.getAnimatedValue();
-                        lyricsView.setLayoutParams(lyricSpace);
-                        info.setPadding(0,topInset,0,lyricSpace.bottomMargin);
-                        fitCover.run();
-                    });
-                    paneMotion.addListener(new android.animation.AnimatorListenerAdapter(){
-                        @Override public void onAnimationEnd(android.animation.Animator animation){
-                            paneMoving=false;
-                            if(closed)return;
-                            lyricsView.post(()->{
-                                if(automatic)scrollLyrics();
-                                else if(lyricCursor>=0)selectLyric(lyricCursor);
-                            });
-                        }
-                    });
-                    paneMotion.start();
-                }
+                lyricSpace.bottomMargin=bottomInset;
+                lyricsView.setLayoutParams(lyricSpace);
+                info.setPadding(0,topInset,0,bottomInset);
+                fitCover.run();
             }
             int queueInset=Math.min(host.dp(48),height/9);
             int queueStart=Math.max(host.dp(14),rightPane.getWidth()/7);
@@ -351,23 +321,6 @@ final class MusicViewer implements AutoCloseable {
         body.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->fitPane.run());
         rightPane.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->fitPane.run());
         bottomControls.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->fitPane.run());
-        adapter=new BaseAdapter(){
-            @Override public int getCount(){return lyrics.size();}
-            @Override public Object getItem(int i){return lyrics.get(i);}
-            @Override public long getItemId(int i){return i;}
-            @Override public View getView(int pos,View convert,ViewGroup parent){
-                TextView line=convert instanceof TextView?(TextView)convert:host.text("",23);
-                line.setPadding(host.dp(16),host.dp(10),host.dp(16),host.dp(10));
-                line.setGravity(Gravity.CENTER);
-                line.setText(lyrics.get(pos).text);
-                line.setTag(pos);
-                styleLyric(line,pos);
-                return line;
-            }
-        };
-        lyricsView.setAdapter(adapter);
-        lyricsView.setSelector(android.R.color.transparent);
-        lyricsView.setOnItemClickListener((parent,v,position,id)->seekLyric(position));
         time=host.text("",20);time.setSingleLine(true);time.setClickable(true);time.setFocusable(false);bottomControls.addView(time);
         progress=new SeekBar(host) {
             private final Paint cachePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -420,6 +373,7 @@ final class MusicViewer implements AutoCloseable {
         Button volume=host.iconButton("volume","音量",host::showVolumeSlider);
         controls.addView(volume);
         modes=host.iconButton("sequence","顺序播放",this::cycleMode);controls.addView(modes);
+        applyModeIcon();
         follow=host.iconButton("target","回到当前句",()->{setFollowing(true);play.requestFocusFromTouch();});controls.addView(follow);
         follow.setVisibility(View.GONE);
         queueButton=host.iconButton("list","播放队列",this::toggleQueue);
@@ -529,12 +483,49 @@ final class MusicViewer implements AutoCloseable {
         progress.invalidate();
     }
 
+    /** Place the cover pane and the lyrics pane in the remembered order, split by a swap key. */
+    private void applyPanes(){
+        body.removeAllViews();
+        LinearLayout.LayoutParams infoSpace=new LinearLayout.LayoutParams(0,-1,1);
+        LinearLayout.LayoutParams lyricRegion=new LinearLayout.LayoutParams(0,-1,1.35f);
+        LinearLayout.LayoutParams swapSpace=new LinearLayout.LayoutParams(host.dp(48),-1);
+        if(panesSwapped){
+            body.addView(rightPane,lyricRegion);
+            body.addView(paneSwapBar,swapSpace);
+            body.addView(info,infoSpace);
+        }else{
+            body.addView(info,infoSpace);
+            body.addView(paneSwapBar,swapSpace);
+            body.addView(rightPane,lyricRegion);
+        }
+        body.requestLayout();
+        rightPane.post(fitPane);
+    }
+
+    private static boolean inView(View view,float x,float y){
+        int[] loc=new int[2];
+        view.getLocationInWindow(loc);
+        return x>=loc[0]&&x<loc[0]+view.getWidth()&&y>=loc[1]&&y<loc[1]+view.getHeight();
+    }
+
+    private void togglePanes(){
+        panesSwapped=!panesSwapped;
+        host.musicPanesSwapped(panesSwapped);
+        applyPanes();
+        scheduleHide();
+    }
+
     private void cycleMode(){
         mode=(mode+1)%4;
+        host.musicLoopMode(mode);
         if(playback!=null)playback.mode(mode);
-        String[] labels={"顺序播放","单曲循环","列表循环","随机播放"};
-        host.updateIcon(modes,new String[]{"sequence","repeatOne","repeat","shuffle"}[mode],labels[mode]);
+        applyModeIcon();
         scheduleHide();
+    }
+
+    private void applyModeIcon(){
+        String[] labels={"顺序播放","单曲循环","列表循环","随机播放"};
+        host.updateIcon(modes,new String[]{"sequence","repeatOne","repeat","shuffle"}[Math.floorMod(mode,4)],labels[Math.floorMod(mode,4)]);
     }
     private void toggleControls(){
         if(queueOpen){closeQueue();return;}
@@ -584,6 +575,7 @@ final class MusicViewer implements AutoCloseable {
         time.setVisibility(progressVisible?View.VISIBLE:View.INVISIBLE);
         progress.setVisibility(progressVisible?View.VISIBLE:View.INVISIBLE);
         progress.setFocusable(controlsShown&&!queueOpen);
+        lyricsView.setSeekEnabled(controlsShown&&!queueOpen);
         lyricsView.setVisibility(!queueOpen&&!lyrics.isEmpty()?View.VISIBLE:View.GONE);
         queuePanel.setVisibility(queueOpen?View.VISIBLE:View.GONE);
         rightPane.setVisibility(queueOpen||!lyrics.isEmpty()?View.VISIBLE:View.GONE);
@@ -610,7 +602,6 @@ final class MusicViewer implements AutoCloseable {
         controlsShown=controlsBeforeQueue;
         syncLayout();
         if(controlsShown)queueButton.requestFocusFromTouch();
-        if(automatic)scrollLyrics();
         scheduleHide();
     }
 
@@ -682,7 +673,7 @@ final class MusicViewer implements AutoCloseable {
             }
             if(code>=KeyEvent.KEYCODE_DPAD_UP&&code<=KeyEvent.KEYCODE_DPAD_RIGHT){
                 if(down&&(code==KeyEvent.KEYCODE_DPAD_UP||code==KeyEvent.KEYCODE_DPAD_DOWN))
-                    selectLyric(lyricCursor+(code==KeyEvent.KEYCODE_DPAD_UP?-1:1));
+                    browseLyric(code==KeyEvent.KEYCODE_DPAD_UP?-1:1);
                 return true;
             }
         }
@@ -698,16 +689,21 @@ final class MusicViewer implements AutoCloseable {
         }
         if(progress.hasFocus()&&code==KeyEvent.KEYCODE_DPAD_UP&&!lyrics.isEmpty()&&lyricsSynced){
             if(down){
-                lyricsView.smoothScrollBy(0,0);
                 setFollowing(false);
+                lyricCursor=Math.max(0,activeLine);
                 lyricsView.setFocusable(true);
                 lyricsView.setFocusableInTouchMode(true);
                 lyricsView.requestFocusFromTouch();
-                selectLyric(Math.max(0,activeLine));
+                lyricsView.setCursor(lyricCursor);
             }
             return true;
         }
         return false;
+    }
+
+    private void browseLyric(int delta){
+        lyricsView.moveCursor(delta);
+        lyricCursor=lyricsView.cursor();
     }
 
     String currentUrl(){return songs.get(index).url;}
@@ -754,8 +750,8 @@ final class MusicViewer implements AutoCloseable {
         cover.setImageDrawable(new ActionIcon("music"));
         artworkBackground.setImageDrawable(null);
         time.setText("00:00 / —");progress.setEnabled(false);
-        lyrics=Collections.emptyList();lyricsSynced=true;activeLine=-1;lyricTime=-1;lyricSeekTarget=-1;
-        adapter.notifyDataSetChanged();lyricsView.setVisibility(View.GONE);setFollowing(true);
+        lyrics=Collections.emptyList();lyricsSynced=true;activeLine=-1;lyricTime=-1;lyricSeekTarget=-1;lyricCursor=-1;
+        lyricsView.setLines(lyrics,false);lyricsView.setVisibility(View.GONE);setFollowing(true);
         paused=playback.paused();root.setKeepScreenOn(!paused);host.updateIcon(play,paused?"play":"pause",paused?"播放":"暂停");
         syncLayout();
         SmbPlaybackServer bridge=server;
@@ -771,8 +767,15 @@ final class MusicViewer implements AutoCloseable {
             final boolean timed=synced;
             ui.post(()->{
                 if(closed||token!=generation)return;
-                lyrics=result;lyricsSynced=timed;adapter.notifyDataSetChanged();syncLayout();
-                ui.post(()->{if(closed||token!=generation)return;syncActiveLine();});
+                lyrics=result;lyricsSynced=timed;lyricCursor=-1;activeLine=-1;
+                lyricsView.setLines(result,timed);
+                syncLayout();
+                ui.post(()->{
+                    if(closed||token!=generation)return;
+                    // The panel owns the highlight; pull the playback position in once the lines exist.
+                    lyricsView.setPlaybackPosition(Math.max(0,lyricTime));
+                    activeLine=lyricsView.activeLine();
+                });
             });
             readMetadata(song,bridge,token);
         });
@@ -911,99 +914,30 @@ final class MusicViewer implements AutoCloseable {
         updateLyrics(lyricTime);
     }
 
-    private int lineAt(long position){
-        int left=0,right=lyrics.size();
-        while(left<right){int mid=(left+right)/2;if(lyrics.get(mid).millis<=position)left=mid+1;else right=mid;}
-        return left-1;
-    }
-
     private void updateLyrics(long position){
         if(!lyricsSynced||lyrics.isEmpty())return;
-        int current=lineAt(position);
-        if(current==activeLine)return;
-        activeLine=current;
+        lyricsView.setPlaybackPosition(Math.max(0,position));
+        int painted=lyricsView.activeLine();
         if(android.util.Log.isLoggable("SmbPlayerLyrics",android.util.Log.VERBOSE))
-            android.util.Log.v("SmbPlayerLyrics","line="+activeLine+" time="+position);
-        refreshLyricRows();
-        if(automatic&&!queueOpen)scrollLyrics();
+            android.util.Log.v("SmbPlayerLyrics","line="+painted+" time="+position);
+        activeLine=painted;
+        follow.setVisibility(automatic||lyrics.isEmpty()||!lyricsSynced?View.GONE:View.VISIBLE);
     }
 
-    /** Recompute the highlight after the lyric list itself changed. */
-    private void syncActiveLine(){
-        if(!lyricsSynced||lyrics.isEmpty()){refreshLyricRows();return;}
-        activeLine=lineAt(Math.max(0,lyricTime));
-        refreshLyricRows();
-        if(automatic&&!queueOpen)scrollLyrics();
-    }
-
-    private void refreshLyricRows(){
-        for(int i=0;i<lyricsView.getChildCount();i++){
-            View child=lyricsView.getChildAt(i);
-            Object tag=child.getTag();
-            if(child instanceof TextView&&tag instanceof Integer)
-                styleLyric((TextView)child,(Integer)tag);
-        }
-    }
-
-    private void styleLyric(TextView row,int position){
-        boolean active=position==activeLine, selected=position==lyricCursor;
-        row.setSelected(active);
-        row.setTextColor(active?0xff69e1f3:0xffcccccc);
-        row.setTypeface(active?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);
-        if(row.isActivated()!=selected){
-            row.setActivated(selected);
-            row.setBackground(selected?host.buttonBackground(0x2268c9dd,0xff69e1f3):null);
-        }
-    }
-
-    private void selectLyric(int position){
-        lyricCursor=Math.max(0,Math.min(lyrics.size()-1,position));
-        lyricsView.setSelectionFromTop(lyricCursor,0);
-        refreshLyricRows();
-    }
-    private void scrollLyrics(){
-        if(activeLine<0||!lyricsView.isShown()||lyricsView.getHeight()==0)return;
-        if(paneMoving){ui.removeCallbacks(scrollLyricsTask);ui.postDelayed(scrollLyricsTask,150);return;}
-        int first=lyricsView.getFirstVisiblePosition();
-        View row=lyricsView.getChildAt(activeLine-first);
-        if(row==null){jumpToActive();return;}
-        int offset=row.getTop()+row.getHeight()/2-lyricsView.getHeight()/2;
-        if(Math.abs(offset)<=1)return;
-        if(Math.abs(offset)>lyricsView.getHeight())jumpToActive();
-        else lyricsView.smoothScrollBy(offset,300);
-    }
-
-    /** Put the highlight back on screen when the list drifted away from it. */
-    private void jumpToActive(){
-        if(activeLine<0||activeLine>=lyrics.size())return;
-        lyricsView.setSelection(activeLine);
-        lyricsView.post(new Runnable(){
-            @Override public void run(){
-                if(closed)return;
-                int first=lyricsView.getFirstVisiblePosition();
-                View row=lyricsView.getChildAt(activeLine-first);
-                if(row!=null){
-                    int offset=row.getTop()+row.getHeight()/2-lyricsView.getHeight()/2;
-                    if(Math.abs(offset)>1)lyricsView.scrollListBy(offset);
-                }
-                refreshLyricRows();
-            }
-        });
-        refreshLyricRows();
-    }
     private void setFollowing(boolean value){
         boolean resume=value&&!automatic;
         automatic=value;
         ui.removeCallbacks(resumeFollow);
+        lyricsView.setFollowing(value);
         follow.setVisibility(value||lyrics.isEmpty()||!lyricsSynced?View.GONE:View.VISIBLE);
         if(value){
             lyricCursor=-1;
+            lyricsView.setCursor(-1);
             lyricsView.setFocusable(false);
-            refreshLyricRows();
         }
-        if(resume)scrollLyrics();
         if(!value)cancelAutoHide();else scheduleHide();
     }
+
     private void seekLyric(int index){
         if(!lyricsSynced||index<0||index>=lyrics.size())return;
         seek(lyrics.get(index).millis);
@@ -1027,7 +961,6 @@ final class MusicViewer implements AutoCloseable {
     @Override public void close(){
         closed=true;generation++;ui.removeCallbacksAndMessages(null);
         if(job!=null)job.cancel(true);
-        if(paneMotion!=null)paneMotion.cancel();
         worker.shutdownNow();coverRotation.cancel();root.setKeepScreenOn(false);
         if(playback!=null)playback.detach(playbackListener);
         if(bound){host.unbindService(playbackConnection);bound=false;}

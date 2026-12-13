@@ -58,6 +58,9 @@ final class ActionIcon extends Drawable {
             case "grid":
                 for(int x=4;x<=14;x+=10)for(int y=4;y<=14;y+=10)c.drawRect(x,y,x+6,y+6,p);break;
             case "sort":path(c,5,6,8,3,11,6);line(c,8,3,8,21);line(c,13,6,20,6);line(c,13,12,18,12);line(c,13,18,16,18);break;
+            case "swap":
+                line(c,4,8,17,8);path(c,14,5,18,8,14,11);
+                line(c,20,16,7,16);path(c,10,13,6,16,10,19);break;
             case "list":for(int y=5;y<=19;y+=7){line(c,7,y,20,y);line(c,3,y,3,y);}break;
             default:p.setStyle(Paint.Style.FILL);path(c,7,4,20,12,7,20);
         }
