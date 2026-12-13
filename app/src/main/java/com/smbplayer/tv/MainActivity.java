@@ -159,6 +159,8 @@ public final class MainActivity extends Activity {
     private LinearLayout loadingOverlay;
     private TextView loadingRate;
     private VLCVideoLayout videoLayout;
+    private FrameLayout videoFrame;
+    private boolean lastNarrow;
     private AssetFileDescriptor playerFd;
     private TextView playbackStatus;
     private Button pause;
@@ -243,6 +245,7 @@ public final class MainActivity extends Activity {
         header.animate().cancel(); controls.animate().cancel();
         header.setVisibility(View.GONE); controls.setVisibility(View.GONE);
         controls.setTranslationY(0);
+        applyVideoWindow();
     };
     private final Runnable applySeek = () -> {
         if (prepared && pendingSeek >= 0 && player.isSeekable()) {
@@ -314,7 +317,45 @@ public final class MainActivity extends Activity {
             @Override public void onRewind() { if (playing) seek(-seekStep()); }
         });
         showDashboard();
+        lastNarrow = narrowWindow();
+        getWindow().getDecorView().addOnLayoutChangeListener((view,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom) -> windowSizeChanged());
         if(MusicPlaybackService.OPEN.equals(getIntent().getAction()))resumeMusicPlayback();
+    }
+
+    /** A window narrower than it is tall is treated as portrait, which also covers car split screens. */
+    boolean narrowWindow() {
+        int width = getWindow().getDecorView().getWidth();
+        int height = getWindow().getDecorView().getHeight();
+        if (width <= 0 || height <= 0) {
+            android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+            width = metrics.widthPixels; height = metrics.heightPixels;
+        }
+        return width > 0 && height > 0 && (long) width * 100 <= (long) height * 85;
+    }
+
+    /** Rotating or resizing never rebuilds the activity, so open players re-lay out in place. */
+    private void windowSizeChanged() {
+        boolean narrow = narrowWindow();
+        if (narrow == lastNarrow) return;
+        lastNarrow = narrow;
+        if (musicViewer != null) musicViewer.layoutMode();
+        if (photoViewer != null) photoViewer.layoutMode();
+        if (playing) applyVideoWindow();
+    }
+
+    /** In portrait the picture keeps a bounded region at the top while the controls show, and fills the screen when they hide. */
+    private void applyVideoWindow() {
+        if (videoLayout == null || videoFrame == null) return;
+        int height = videoFrame.getHeight();
+        if (height <= 0) return;
+        FrameLayout.LayoutParams space = (FrameLayout.LayoutParams) videoLayout.getLayoutParams();
+        int target = -1;
+        if (narrowWindow()) target = controlsShown ? Math.max(1, Math.round(height * 0.58f)) : height;
+        if (space.height != target || space.gravity != Gravity.TOP) {
+            space.height = target;
+            space.gravity = Gravity.TOP;
+            videoLayout.setLayoutParams(space);
+        }
     }
 
     @Override protected void onNewIntent(Intent intent){
@@ -1172,7 +1213,8 @@ public final class MainActivity extends Activity {
         fileView=grid;
         grid.setId(View.generateViewId());
         grid.setFocusableInTouchMode(true);
-        grid.setNumColumns(getResources().getConfiguration().screenWidthDp >= 1000 ? 4 : 3);
+        grid.setNumColumns(getResources().getConfiguration().screenWidthDp >= 1000 ? 4
+                : getResources().getConfiguration().screenWidthDp >= 600 ? 3 : 2);
         grid.setHorizontalSpacing(dp(12));
         grid.setVerticalSpacing(dp(12));
         grid.setStretchMode(android.widget.GridView.STRETCH_COLUMN_WIDTH);
@@ -1464,6 +1506,7 @@ public final class MainActivity extends Activity {
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         FrameLayout frame = new FrameLayout(this);
         frame.setBackgroundColor(Color.BLACK);
+        videoFrame = frame;
         VLCVideoLayout video = new VLCVideoLayout(this);
         videoLayout = video;
         frame.addView(video, new FrameLayout.LayoutParams(-1, -1));
@@ -1633,6 +1676,8 @@ public final class MainActivity extends Activity {
             Button action=playbackButtons[i];action.setNextFocusLeftId(playbackButtons[Math.max(0,i-1)].getId());action.setNextFocusRightId(playbackButtons[Math.min(playbackButtons.length-1,i+1)].getId());action.setNextFocusDownId(action.getId());
         }
         updateQueueButtons();
+        frame.addOnLayoutChangeListener((view,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom) -> applyVideoWindow());
+        applyVideoWindow();
         setContentView(frame);
         header.setVisibility(controlsShown ? View.VISIBLE : View.GONE);
         controls.setVisibility(controlsShown ? View.VISIBLE : View.GONE);
@@ -2842,6 +2887,7 @@ public final class MainActivity extends Activity {
         }
         header.setVisibility(View.VISIBLE);
         controls.setVisibility(View.VISIBLE);
+        applyVideoWindow();
         scheduleVideoHide();
     }
 

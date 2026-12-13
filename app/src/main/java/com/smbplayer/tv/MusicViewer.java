@@ -25,6 +25,16 @@ final class MusicViewer implements AutoCloseable {
     private final Runnable fitPane;
     private final Button paneSwap;
     private final FrameLayout paneSwapBar;
+    private final FrameLayout page;
+    private LinearLayout controls2, pagerDots;
+    private View pageDot0, pageDot1;
+    private final Runnable fitCover;
+    private final FrameLayout.LayoutParams lyricSpace, queueSpace;
+    private Button previousButton, nextButton, volumeButton;
+    private boolean narrow, pagerSwipe;
+    private boolean dotsTouch;
+    private int pagerPage;
+    private float downX, downY;
     private boolean panesSwapped;
     private final TextView title, artist, time, bufferingRate;
     private final ImageView cover, artworkBackground;
@@ -152,14 +162,38 @@ final class MusicViewer implements AutoCloseable {
                         host.closeMediaViewer();
                         return true;
                     }
+                    // The dots are small and sit under the overlays, so the pager tap is resolved here.
+                    dotsTouch=pagerDots!=null&&pagerDots.getVisibility()==View.VISIBLE&&!queueOpen
+                            &&inView(pagerDots,event.getX(),event.getY());
                     lyricTouch=lyricsView!=null&&lyricsView.getVisibility()==View.VISIBLE&&!queueOpen
                             &&event.getY()>=host.dp(70)
                             &&inView(lyricsView,event.getX(),event.getY());
+                    downX=event.getX();downY=event.getY();pagerSwipe=false;
                     touchActive=true;
                     cancelAutoHide();
+                }else if(action==MotionEvent.ACTION_MOVE&&narrow&&!queueOpen&&!lyrics.isEmpty()&&!pagerSwipe){
+                    // A mostly horizontal drag belongs to the pager, not to the lyric scroller.
+                    float dx=event.getX()-downX,dy=event.getY()-downY;
+                    if(Math.abs(dx)>host.dp(26)&&Math.abs(dx)>Math.abs(dy)*1.8f){pagerSwipe=true;lyricTouch=false;}
                 }else if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
                     touchActive=false;
+                    if(action==MotionEvent.ACTION_UP&&dotsTouch&&!pagerSwipe
+                            &&Math.abs(event.getX()-downX)<=host.dp(20)&&Math.abs(event.getY()-downY)<=host.dp(20)){
+                        dotsTouch=false;
+                        scheduleHide();
+                        switchPage(pagerPage==0?1:-1);
+                        return true;
+                    }
+                    dotsTouch=false;
                     scheduleHide();
+                }
+                if(pagerSwipe){
+                    if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
+                        pagerSwipe=false;
+                        float travel=event.getX()-downX;
+                        if(action==MotionEvent.ACTION_UP&&Math.abs(travel)>host.dp(44))switchPage(travel<0?1:-1);
+                    }
+                    return true;
                 }
                 if(lyricTouch&&lyricsView!=null){
                     boolean handled=lyricsView.dispatchTouchEvent(event);
@@ -174,6 +208,8 @@ final class MusicViewer implements AutoCloseable {
         root.setOnClickListener(v->toggleControls());
         root.setFocusable(false);
         body=new LinearLayout(host);body.setGravity(Gravity.CENTER);
+        page=new FrameLayout(host);
+        page.setClipChildren(false);
         root.addView(body,new FrameLayout.LayoutParams(-1,-1));
         LinearLayout chrome=new LinearLayout(host);
         chrome.setOrientation(LinearLayout.VERTICAL);
@@ -187,7 +223,7 @@ final class MusicViewer implements AutoCloseable {
         chrome.addView(new Space(host),new LinearLayout.LayoutParams(1,0,1));
         LinearLayout bottomControls=new LinearLayout(host);
         bottomControls.setOrientation(LinearLayout.VERTICAL);
-        chrome.addView(bottomControls);
+        chrome.addView(bottomControls,new LinearLayout.LayoutParams(-1,-2));
         info=new LinearLayout(host);info.setOrientation(LinearLayout.VERTICAL);info.setGravity(Gravity.CENTER);
         cover=new ImageView(host){
             @Override protected void onDraw(Canvas canvas){
@@ -218,13 +254,18 @@ final class MusicViewer implements AutoCloseable {
         info.addView(cover,coverSpace);
         title=host.text("",25);title.setGravity(Gravity.CENTER);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);info.addView(title);
         artist=host.text("",21);artist.setTextColor(MainActivity.SECONDARY);artist.setGravity(Gravity.CENTER);artist.setSingleLine(true);info.addView(artist);
-        Runnable fitCover=()->{
+        fitCover=()->{
             int availableHeight=info.getHeight()-info.getPaddingTop()-info.getPaddingBottom();
             Paint.FontMetricsInt titleFont=title.getPaint().getFontMetricsInt(),artistFont=artist.getPaint().getFontMetricsInt();
             int labels=titleFont.bottom-titleFont.top+title.getCompoundPaddingTop()+title.getCompoundPaddingBottom()
                     +artistFont.bottom-artistFont.top+artist.getCompoundPaddingTop()+artist.getCompoundPaddingBottom();
-            int heightLimit=Math.min(availableHeight*11/20,availableHeight-labels-coverSpace.bottomMargin);
-            int size=Math.min(coverSize,Math.min(info.getWidth()*3/4,heightLimit));
+            // Portrait trades width for height: the cover may take most of the page instead of a side pane.
+            int heightLimit=narrow
+                    ?(availableHeight-labels-coverSpace.bottomMargin)*68/100
+                    :Math.min(availableHeight*11/20,availableHeight-labels-coverSpace.bottomMargin);
+            int widthLimit=narrow?info.getWidth()*88/100:info.getWidth()*3/4;
+            int cap=narrow?Math.min(host.dp(420),Math.max(coverSize,host.dp(320))):coverSize;
+            int size=Math.min(cap,Math.min(widthLimit,heightLimit));
             if(size>0&&size!=coverSpace.width){
                 coverSpace.width=coverSpace.height=size;
                 cover.setLayoutParams(coverSpace);
@@ -255,7 +296,6 @@ final class MusicViewer implements AutoCloseable {
         paneSwapBar.setFocusable(false);
         paneSwapBar.addView(paneSwap,new FrameLayout.LayoutParams(host.dp(52),host.dp(52),Gravity.CENTER));
         panesSwapped=host.musicPanesSwapped();
-        applyPanes();
         lyricsView=new LyricsPanel(host);
         lyricsView.setListener(new LyricsPanel.Listener(){
             @Override public void onTap(){
@@ -271,7 +311,7 @@ final class MusicViewer implements AutoCloseable {
                 ui.postDelayed(resumeFollow,FOLLOW_RESUME_DELAY);
             }
         });
-        FrameLayout.LayoutParams lyricSpace=new FrameLayout.LayoutParams(-1,-1);
+        lyricSpace=new FrameLayout.LayoutParams(-1,-1);
         rightPane.addView(lyricsView,lyricSpace);
         lyricsView.setVisibility(View.GONE);
         queuePanel=new LinearLayout(host);
@@ -290,7 +330,7 @@ final class MusicViewer implements AutoCloseable {
         queueView.setContentDescription("歌曲队列");
         host.styleListFocus(queueView,0x2268c9dd);
         queuePanel.addView(queueView,new LinearLayout.LayoutParams(-1,0,1));
-        FrameLayout.LayoutParams queueSpace=new FrameLayout.LayoutParams(-1,-1);
+        queueSpace=new FrameLayout.LayoutParams(-1,-1);
         queueSpace.setMargins(host.dp(14),0,host.dp(12),0);
         rightPane.addView(queuePanel,queueSpace);
         queuePanel.setVisibility(View.GONE);
@@ -302,7 +342,12 @@ final class MusicViewer implements AutoCloseable {
             if(visibleControls&&bottomControls.getHeight()<=0)return;
             int reserved=bottomControls.getHeight()+host.dp(8);
             int topInset=Math.max(top.getHeight()+host.dp(6),Math.min(host.dp(56),height/10));
-            int bottomInset=visibleControls?Math.max(topInset,reserved):topInset;
+            // The page dots float over the bottom of the page, so the lyrics stop above them.
+            int dotRoom=pagerDots.getParent()!=null&&pagerDots.getHeight()>0?pagerDots.getHeight()+host.dp(10):host.dp(42);
+            // Portrait keeps a gap under the lyrics so the page dots never sit on a line of text.
+            int bottomInset=visibleControls
+                    ?Math.max(topInset,reserved+(narrow?dotRoom:0))
+                    :(narrow?dotRoom:topInset);
             if(lyricSpace.topMargin!=topInset||lyricSpace.bottomMargin!=bottomInset){
                 lyricSpace.topMargin=topInset;
                 lyricSpace.bottomMargin=bottomInset;
@@ -310,12 +355,20 @@ final class MusicViewer implements AutoCloseable {
                 info.setPadding(0,topInset,0,bottomInset);
                 fitCover.run();
             }
-            int queueInset=Math.min(host.dp(48),height/9);
-            int queueStart=Math.max(host.dp(14),rightPane.getWidth()/7);
+            int queueInset=narrow?host.dp(14):Math.min(host.dp(48),height/9);
+            int queueStart=narrow?host.dp(14):Math.max(host.dp(14),rightPane.getWidth()/7);
             if(queueSpace.topMargin!=queueInset||queueSpace.bottomMargin!=queueInset||queueSpace.leftMargin!=queueStart){
                 queueSpace.topMargin=queueSpace.bottomMargin=queueInset;
                 queueSpace.leftMargin=queueStart;
                 queuePanel.setLayoutParams(queueSpace);
+            }
+            if(narrow&&pagerDots.getParent()!=null){
+                FrameLayout.LayoutParams dotsSpace=(FrameLayout.LayoutParams)pagerDots.getLayoutParams();
+                int dotsBottom=visibleControls?bottomControls.getHeight()+host.dp(6):host.dp(10);
+                if(dotsSpace.bottomMargin!=dotsBottom){
+                    dotsSpace.bottomMargin=dotsBottom;
+                    pagerDots.setLayoutParams(dotsSpace);
+                }
             }
         };
         body.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->fitPane.run());
@@ -363,14 +416,18 @@ final class MusicViewer implements AutoCloseable {
             public void onProgressChanged(SeekBar bar,int position,boolean user){if(user&&!dragging)seekProgress(position);}
         });
         controls=new LinearLayout(host);controls.setGravity(Gravity.CENTER);
-        controls.setClickable(true);controls.setFocusable(false);bottomControls.addView(controls);
+        controls.setClickable(true);controls.setFocusable(false);
+        bottomControls.addView(controls,new LinearLayout.LayoutParams(-1,-2));
         Button previous=host.iconButton("previous","上一首",()->change(-1,false));
+        previousButton=previous;
         controls.addView(previous);
         play=host.iconButton("pause","暂停",this::toggle);controls.addView(play);
         stop=host.iconButton("stop","停止",this::stopPlayback);controls.addView(stop);
         Button next=host.iconButton("next","下一首",()->change(1,false));
+        nextButton=next;
         controls.addView(next);
         Button volume=host.iconButton("volume","音量",host::showVolumeSlider);
+        volumeButton=volume;
         controls.addView(volume);
         modes=host.iconButton("sequence","顺序播放",this::cycleMode);controls.addView(modes);
         applyModeIcon();
@@ -383,6 +440,20 @@ final class MusicViewer implements AutoCloseable {
             LinearLayout.LayoutParams size=(LinearLayout.LayoutParams)button.getLayoutParams();
             size.setMargins(host.dp(4),0,host.dp(4),0);
         }
+        controls2=new LinearLayout(host);
+        controls2.setGravity(Gravity.CENTER);controls2.setClickable(true);controls2.setFocusable(false);
+        bottomControls.addView(controls2,new LinearLayout.LayoutParams(-1,-2));
+        pagerDots=new LinearLayout(host);
+        pagerDots.setOrientation(LinearLayout.HORIZONTAL);pagerDots.setGravity(Gravity.CENTER);pagerDots.setFocusable(false);
+        // The dots are a tap target as well as an indicator, so they get room around the 8dp dots.
+        pagerDots.setPadding(host.dp(18),host.dp(12),host.dp(18),host.dp(12));
+        pageDot0=dotView();pageDot1=dotView();
+        pagerDots.addView(pageDot0,new LinearLayout.LayoutParams(host.dp(8),host.dp(8)));
+        LinearLayout.LayoutParams secondDot=new LinearLayout.LayoutParams(host.dp(8),host.dp(8));
+        secondDot.setMarginStart(host.dp(8));
+        pagerDots.addView(pageDot1,secondDot);
+        pagerDots.setVisibility(View.GONE);
+        pagerDots.setOnClickListener(view -> switchPage(pagerPage==0?1:-1));
         progress.setNextFocusDownId(play.getId());
         lyricsView.setId(View.generateViewId());
         queueView.setId(View.generateViewId());
@@ -422,6 +493,7 @@ final class MusicViewer implements AutoCloseable {
         root.addView(bufferingRate,rateSpot);
         screen.addView(root,new FrameLayout.LayoutParams(-1,-1));
         host.setContentView(screen);
+        applyLayout();
         play.requestFocusFromTouch();
         bindPlayback();
         ui.post(tick);
@@ -483,23 +555,96 @@ final class MusicViewer implements AutoCloseable {
         progress.invalidate();
     }
 
-    /** Place the cover pane and the lyrics pane in the remembered order, split by a swap key. */
-    private void applyPanes(){
+    /** Portrait pages the cover and the lyrics (one visible at a time); landscape keeps the split panes. */
+    private void applyLayout(){
+        narrow=host.narrowWindow();
         body.removeAllViews();
+        page.removeAllViews();
+        rightPane.removeAllViews();
         LinearLayout.LayoutParams infoSpace=new LinearLayout.LayoutParams(0,-1,1);
         LinearLayout.LayoutParams lyricRegion=new LinearLayout.LayoutParams(0,-1,1.35f);
         LinearLayout.LayoutParams swapSpace=new LinearLayout.LayoutParams(host.dp(60),-1);
-        if(panesSwapped){
-            body.addView(rightPane,lyricRegion);
-            body.addView(paneSwapBar,swapSpace);
-            body.addView(info,infoSpace);
+        if(narrow){
+            page.addView(info,new FrameLayout.LayoutParams(-1,-1));
+            page.addView(rightPane,new FrameLayout.LayoutParams(-1,-1));
+            rightPane.addView(lyricsView,lyricSpace);
+            rightPane.addView(queuePanel,queueSpace);
+            page.addView(pagerDots,new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL));
+            body.setOrientation(LinearLayout.VERTICAL);
+            body.setGravity(Gravity.TOP);
+            body.addView(page,new LinearLayout.LayoutParams(-1,-1));
         }else{
-            body.addView(info,infoSpace);
-            body.addView(paneSwapBar,swapSpace);
-            body.addView(rightPane,lyricRegion);
+            rightPane.addView(lyricsView,lyricSpace);
+            rightPane.addView(queuePanel,queueSpace);
+            body.setOrientation(LinearLayout.HORIZONTAL);
+            body.setGravity(Gravity.CENTER);
+            if(panesSwapped){
+                body.addView(rightPane,lyricRegion);
+                body.addView(paneSwapBar,swapSpace);
+                body.addView(info,infoSpace);
+            }else{
+                body.addView(info,infoSpace);
+                body.addView(paneSwapBar,swapSpace);
+                body.addView(rightPane,lyricRegion);
+            }
         }
+        arrangeControls();
+        syncLayout();
         body.requestLayout();
         rightPane.post(fitPane);
+    }
+
+    /** Called by the host after a rotation or window resize; playback state is untouched. */
+    void layoutMode(){applyLayout();}
+
+    /** One row of keys is too wide for a phone portrait width, so the secondary keys move down a row. */
+    private void arrangeControls(){
+        Button[] primary=narrow
+                ?new Button[]{previousButton,play,stop,nextButton,volumeButton}
+                :new Button[]{previousButton,play,stop,nextButton,volumeButton,modes,follow,queueButton};
+        Button[] secondary=narrow?new Button[]{modes,follow,queueButton}:new Button[0];
+        controls.removeAllViews();
+        controls2.removeAllViews();
+        for(Button button:primary){
+            button.setNextFocusUpId(progress.getId());
+            button.setNextFocusDownId(button.getId());
+            controls.addView(button);
+        }
+        for(Button button:secondary){
+            button.setNextFocusUpId(progress.getId());
+            button.setNextFocusDownId(button.getId());
+            controls2.addView(button);
+        }
+        controls2.setVisibility(narrow?View.VISIBLE:View.GONE);
+    }
+
+    private View dotView(){
+        View dot=new View(host);
+        android.graphics.drawable.GradientDrawable shape=new android.graphics.drawable.GradientDrawable();
+        shape.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        shape.setColor(0xff69e1f3);
+        dot.setBackground(shape);
+        return dot;
+    }
+
+    private void updateDots(){
+        int current=pagerPage==1&&!lyrics.isEmpty()?1:0;
+        pageDot0.setAlpha(current==0?1f:0.32f);
+        pageDot1.setAlpha(current==1?1f:0.32f);
+    }
+
+    /** Slide to the other page; only the incoming page animates, nothing is measured twice. */
+    private void switchPage(int delta){
+        if(!narrow||lyrics.isEmpty()||queueOpen)return;
+        int next=Math.max(0,Math.min(1,pagerPage+delta));
+        if(next==pagerPage)return;
+        pagerPage=next;
+        syncLayout();
+        View incoming=next==1?rightPane:info;
+        incoming.setTranslationX(delta>0?Math.max(1,page.getWidth()):-Math.max(1,page.getWidth()));
+        incoming.animate().translationX(0f).setDuration(220).start();
+        cancelAutoHide();
+        scheduleHide();
     }
 
     private static boolean inView(View view,float x,float y){
@@ -511,7 +656,7 @@ final class MusicViewer implements AutoCloseable {
     private void togglePanes(){
         panesSwapped=!panesSwapped;
         host.musicPanesSwapped(panesSwapped);
-        applyPanes();
+        applyLayout();
         scheduleHide();
     }
 
@@ -569,16 +714,29 @@ final class MusicViewer implements AutoCloseable {
     }
 
     private void syncLayout(){
-        top.setVisibility(controlsShown&&!queueOpen?View.VISIBLE:View.GONE);
-        controls.setVisibility(controlsShown&&!queueOpen?View.VISIBLE:View.INVISIBLE);
+        boolean chrome=controlsShown&&!queueOpen;
+        top.setVisibility(chrome?View.VISIBLE:View.GONE);
+        controls.setVisibility(chrome?View.VISIBLE:View.INVISIBLE);
+        controls2.setVisibility(chrome&&narrow?View.VISIBLE:View.INVISIBLE);
         boolean progressVisible=!queueOpen&&(controlsShown||seekPreview);
         time.setVisibility(progressVisible?View.VISIBLE:View.INVISIBLE);
         progress.setVisibility(progressVisible?View.VISIBLE:View.INVISIBLE);
-        progress.setFocusable(controlsShown&&!queueOpen);
-        lyricsView.setSeekEnabled(controlsShown&&!queueOpen);
+        progress.setFocusable(chrome);
+        lyricsView.setSeekEnabled(chrome);
         lyricsView.setVisibility(!queueOpen&&!lyrics.isEmpty()?View.VISIBLE:View.GONE);
         queuePanel.setVisibility(queueOpen?View.VISIBLE:View.GONE);
-        rightPane.setVisibility(queueOpen||!lyrics.isEmpty()?View.VISIBLE:View.GONE);
+        if(narrow){
+            boolean lyricPage=pagerPage==1&&!queueOpen&&!lyrics.isEmpty();
+            // The queue sheet is translucent, so the cover page must step aside instead of bleeding through.
+            info.setVisibility(queueOpen||lyricPage?View.GONE:View.VISIBLE);
+            rightPane.setVisibility(queueOpen||lyricPage?View.VISIBLE:View.GONE);
+            pagerDots.setVisibility(lyrics.isEmpty()||queueOpen?View.GONE:View.VISIBLE);
+            updateDots();
+        }else{
+            info.setVisibility(View.VISIBLE);
+            rightPane.setVisibility(queueOpen||!lyrics.isEmpty()?View.VISIBLE:View.GONE);
+            pagerDots.setVisibility(View.GONE);
+        }
         rightPane.post(fitPane);
     }
 

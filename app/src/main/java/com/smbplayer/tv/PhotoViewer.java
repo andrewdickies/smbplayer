@@ -97,7 +97,9 @@ final class PhotoViewer implements AutoCloseable {
         loadingIndicator.setContentDescription("正在打开图片");
         loadingIndicator.setVisibility(View.GONE);
         loadingPanel.addView(loadingIndicator,new LinearLayout.LayoutParams(host.dp(42),host.dp(42)));
-        loadingPanel.addView(status);
+        LinearLayout.LayoutParams statusSpace=new LinearLayout.LayoutParams(-2,-2);
+        statusSpace.bottomMargin=host.dp(12);
+        loadingPanel.addView(status,statusSpace);
         retry = host.iconButton("repeat","重试图片", () -> load(failedIndex));
         retry.setVisibility(View.GONE);
         loadingPanel.addView(retry);
@@ -341,6 +343,8 @@ final class PhotoViewer implements AutoCloseable {
     }
 
     void suspend(){heldKeys.clear();touchActive=false;pauseShow();scheduleToolbarHide();}
+    /** Rotating keeps the same photo; only the fit matrix depends on the new bounds. */
+    void layoutMode(){layoutImage();scheduleToolbarHide();}
     String currentUrl(){return photos.get(index).url;}
     private void toggleSlide(){
         if(!slideshow){
@@ -418,6 +422,12 @@ final class PhotoViewer implements AutoCloseable {
         if(target!=index)load(target);
     }
 
+    // A 20 MB diagram takes far longer than a phone snapshot, so the deadline scales with the file.
+    private static long smbTimeout(long bytes){
+        long seconds=25+(bytes>0?bytes/200_000:0);
+        return Math.min(seconds,150)*1000L;
+    }
+
     private Bitmap cachedPhoto(int position)throws IOException {
         MainActivity.Entry item=photos.get(position);
         synchronized(item){
@@ -466,7 +476,7 @@ final class PhotoViewer implements AutoCloseable {
             job.cancel(true);
             showLoadFailure(target,"图片读取超时");
         };
-        ui.postDelayed(loadTimeout,photos.get(target).url.startsWith("smb://")?30000:14000);
+        ui.postDelayed(loadTimeout,photos.get(target).url.startsWith("smb://")?smbTimeout(photos.get(target).size):14000);
         boolean pairAllowed=slideshow;
         long started=SystemClock.elapsedRealtime();
         job=worker.submit(()->{
@@ -573,7 +583,15 @@ final class PhotoViewer implements AutoCloseable {
             }
             if(received==0||entry.size>0&&received<entry.size)throw new EOFException("Incomplete image transfer");
             if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
-            if(Build.VERSION.SDK_INT>=28)return decodeComplete(source,width,height);
+            if(Build.VERSION.SDK_INT>=28){
+                try{
+                    return decodeComplete(source,width,height);
+                }catch(EOFException incomplete){
+                    throw incomplete;
+                }catch(IOException|RuntimeException unsupported){
+                    // Very large PNGs can trip the platform decoder; BitmapFactory still handles them.
+                }
+            }
             BitmapFactory.Options options=new BitmapFactory.Options();
             options.inJustDecodeBounds=true;
             BitmapFactory.decodeFile(source.getPath(),options);
