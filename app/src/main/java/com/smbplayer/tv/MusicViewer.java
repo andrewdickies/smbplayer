@@ -770,10 +770,13 @@ final class MusicViewer implements AutoCloseable {
         scheduleHide();
     }
 
-    private static boolean inView(View view,float x,float y){
-        int[] loc=new int[2];
-        view.getLocationInWindow(loc);
-        return x>=loc[0]&&x<loc[0]+view.getWidth()&&y>=loc[1]&&y<loc[1]+view.getHeight();
+    /** Touch events arrive in root coordinates while views report screen coordinates, so both go to screen space. */
+    private boolean inView(View view,float x,float y){
+        int[] loc=new int[2],rootAt=new int[2];
+        view.getLocationOnScreen(loc);
+        root.getLocationOnScreen(rootAt);
+        float sx=rootAt[0]+x,sy=rootAt[1]+y;
+        return sx>=loc[0]&&sx<loc[0]+view.getWidth()&&sy>=loc[1]&&sy<loc[1]+view.getHeight();
     }
 
     /** True when the finger lands on a control that handles its own horizontal drags. */

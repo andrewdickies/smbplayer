@@ -1,3 +1,9 @@
+# 1.3.7 验证记录
+
+- 音量条拖动：`input swipe 300 167 800 167` 后系统媒体音量从 60/150 连续升到 113/150，SeekBar 收到 DOWN→MOVE→UP 整串事件。修复前同一个手势只有 DOWN 和一次 MOVE 就被根布局当成翻页吞掉（日志 `SmbVol` 已确认：`area=true` 后 MOVE 消失）。
+- 根因：`inView` 用控件 `getLocationInWindow` 的坐标跟触摸事件的根布局坐标比较，差了状态栏高度，音量条被判定为“空白区”。改为双方都换算到屏幕坐标（`getLocationOnScreen` + root 偏移）。
+- 回归：进度条拖动仍可用（00:04 → 03:19，`dist/r5.png`）；左右滑翻页正常（`dist/r6.png`）；返回键、页码圆点、歌词点击都走同一个 `inView`，一并修正。
+
 # 1.3.6 验证记录
 
 - Redmi K30 覆盖安装 1.3.6，`versionName=1.3.6`。
