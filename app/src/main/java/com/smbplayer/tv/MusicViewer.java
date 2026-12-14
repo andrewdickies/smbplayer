@@ -39,6 +39,7 @@ final class MusicViewer implements AutoCloseable {
     private boolean dotsTouch;
     private boolean gestureArea;
     private int pagerPage, contentTab;
+    private boolean queuePageJump;
     private float downX, downY;
     private boolean panesSwapped;
     private final TextView title, artist, time, bufferingRate;
@@ -693,9 +694,10 @@ final class MusicViewer implements AutoCloseable {
             button.setNextFocusUpId(progress.getId());
             button.setNextFocusDownId(button.getId());
             LinearLayout.LayoutParams size=(LinearLayout.LayoutParams)button.getLayoutParams();
-            int margin=narrow?host.dp(4):host.dp(1);
+            // Six keys have to fit the column exactly: a wider row simply gets clipped by the edges.
+            int margin=host.dp(narrow?2:1);
             size.setMargins(margin,0,margin,0);
-            int keySize=host.dp(narrow?52:46);
+            int keySize=host.dp(narrow?50:46);
             size.width=keySize;size.height=keySize;
             button.setLayoutParams(size);
             controls.addView(button);
@@ -729,6 +731,7 @@ final class MusicViewer implements AutoCloseable {
             queueView.setSelection(index);
         }
         syncLayout();
+        if(!queueOpen)setFollowing(true);
         if(!queueOpen)scheduleHide();
     }
 
@@ -860,6 +863,8 @@ final class MusicViewer implements AutoCloseable {
 
     private void toggleQueue(){
         if(queueOpen){closeQueue();return;}
+        // Portrait keeps the queue on the second page, so the key carries the page over as well.
+        if(narrow&&pagerPage!=1){queuePageJump=true;switchPage(1);}
         setContentTab(1);
         queueView.requestFocusFromTouch();
     }
@@ -867,8 +872,10 @@ final class MusicViewer implements AutoCloseable {
     private void closeQueue(){
         queueOpen=false;
         contentTab=0;
+        if(narrow&&queuePageJump){queuePageJump=false;switchPage(-1);}
         syncLayout();
-        if(controlsShown)queueButton.requestFocusFromTouch();
+        setFollowing(true);
+        if(controlsShown)play.requestFocusFromTouch();
         scheduleHide();
     }
 
@@ -1149,7 +1156,8 @@ final class MusicViewer implements AutoCloseable {
         if(android.util.Log.isLoggable("SmbPlayerLyrics",android.util.Log.VERBOSE))
             android.util.Log.v("SmbPlayerLyrics","line="+painted+" time="+position);
         activeLine=painted;
-        follow.setVisibility(automatic||lyrics.isEmpty()||!lyricsSynced?View.GONE:View.VISIBLE);
+        // Portrait has no room for a second key row; tapping the lyric tab resumes following there.
+        follow.setVisibility(narrow||automatic||lyrics.isEmpty()||!lyricsSynced?View.GONE:View.VISIBLE);
     }
 
     private void setFollowing(boolean value){
@@ -1157,7 +1165,7 @@ final class MusicViewer implements AutoCloseable {
         automatic=value;
         ui.removeCallbacks(resumeFollow);
         lyricsView.setFollowing(value);
-        follow.setVisibility(value||lyrics.isEmpty()||!lyricsSynced?View.GONE:View.VISIBLE);
+        follow.setVisibility(narrow||value||lyrics.isEmpty()||!lyricsSynced?View.GONE:View.VISIBLE);
         if(value){
             lyricCursor=-1;
             lyricsView.setCursor(-1);

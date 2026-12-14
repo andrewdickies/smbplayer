@@ -448,18 +448,34 @@ public final class MainActivity extends Activity {
 
     void updateIcon(Button button, String icon, String label) {
         ActionIcon drawable=new ActionIcon(icon);
-        int size=dp(27);
+        final int size=dp(27);
         drawable.setBounds(0,0,size,size);
         button.setCompoundDrawables(drawable,null,null,null);
-        int width=button.getWidth()>0?button.getWidth():dp(52);
-        int start=(width-size)/2;
-        button.setPadding(start,0,width-size-start,0);
+        centerCompoundDrawable(button,size);
         button.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
         button.setCompoundDrawablePadding(0);
         button.setContentDescription(label);
         button.setText("");
         button.setTextSize(14);
         button.setIncludeFontPadding(false);
+    }
+
+    private static final int ICON_PAD_KEY=0x0fe1c001;
+
+    /** The key keeps changing size between portrait and landscape, so the padding is pinned to its measured width. */
+    private void centerCompoundDrawable(Button button,int iconSize){
+        int width=button.getWidth()>0?button.getWidth():dp(52);
+        int start=Math.max(0,(width-iconSize)/2);
+        button.setPadding(start,0,Math.max(0,width-iconSize-start),0);
+        if(button.getTag(ICON_PAD_KEY)!=null)return;
+        button.setTag(ICON_PAD_KEY,Boolean.TRUE);
+        button.addOnLayoutChangeListener((view,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{
+            int measured=view.getWidth();
+            if(measured<=0)return;
+            int centered=Math.max(0,(measured-iconSize)/2);
+            int end=Math.max(0,measured-iconSize-centered);
+            if(view.getPaddingLeft()!=centered||view.getPaddingRight()!=end)view.setPadding(centered,0,end,0);
+        });
     }
 
     private void setPlaybackButton(boolean active) {
@@ -3299,7 +3315,10 @@ public final class MainActivity extends Activity {
     void closeMediaViewer(){
         focusedUrl=photoViewer!=null?photoViewer.currentUrl():musicViewer!=null?musicViewer.currentUrl():focusedUrl;
         releaseMediaViewers();
-        renderBrowser("",true);
+        // The player can also be opened straight from the dashboard, where there is no file list to rebuild.
+        if(browsing)renderBrowser("",true);
+        else if(dashboard)showDashboard();
+        else showHome(homeKind(),"");
     }
 
     private android.content.SharedPreferences privacyPrefs(){return getSharedPreferences("privacy",MODE_PRIVATE);}
