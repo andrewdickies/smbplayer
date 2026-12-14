@@ -30,7 +30,6 @@ final class MusicViewer implements AutoCloseable {
     private final LinearLayout leftColumn, tabColumn, tabRow, volumeRow, bottomControls, chrome;
     private final TextView tabLyrics, tabQueue, emptyLabel;
     private final SeekBar volumeBar;
-    private final Button volumeIcon;
     private LinearLayout controls2, pagerDots;
     private View pageDot0, pageDot1;
     private final Runnable fitCover;
@@ -52,14 +51,11 @@ final class MusicViewer implements AutoCloseable {
     private final SeekBar progress;
     private final Button play, stop, follow, modes, queueButton;
     private Button backButton;
-    private boolean queueOpen, controlsShown=true, seekPreview;
-    private boolean controlsBeforeQueue;
-    private long previewTarget=-1, previewOrigin=-1, previewDeadline;
-    private final Runnable autoHide=()->{if(canAutoHide())hideControls();};
+    // The transport bar never hides: it is part of the layout instead of an overlay that comes and goes.
+    private boolean queueOpen, controlsShown=true;
     private final Set<Integer> heldKeys=new HashSet<>();
     private boolean touchActive;
     private boolean lyricTouch;
-    private final Runnable hideSeekPreview=this::hideSeekPreview;
     private long exitAt;
     private long cacheDuration, lastCacheRefresh;
     private List<long[]> cacheRanges = Collections.emptyList();
@@ -137,15 +133,14 @@ final class MusicViewer implements AutoCloseable {
             if(active!=null) {
                 long reported=active.getTime(), position=Math.max(0,reported), length=active.getLength();
                 if(length>0)lastDuration=length;
-                long shown=seekPreview&&previewTarget>=0?previewTarget:position;
+                long shown=position;
                 if(!dragging){int value=length>0?(int)(shown*1000/length):0;if(progress.getProgress()!=value)progress.setProgress(value);}
                 progress.setEnabled(active.isSeekable()&&length>0);
                 refreshCache(position, length);
                 String label=labelTime(shown)+" / "+labelTime(length);
-                if(seekPreview)label+="   "+String.format(Locale.ROOT,"%+d s",(shown-previewOrigin)/1000);
                 if(!label.contentEquals(time.getText()))time.setText(label);
                 updateLyricClock(reported);
-                syncVolumeIcon();
+                syncVolumeBar();
             }
             ui.postDelayed(this,180);
         }
@@ -223,7 +218,6 @@ final class MusicViewer implements AutoCloseable {
         root.setPadding(host.dp(24),host.dp(8),host.dp(24),host.dp(10));
         // The player keeps the system status bar, unlike the video screen.
         root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
-        root.setOnClickListener(v->toggleControls());
         root.setFocusable(false);
         body=new LinearLayout(host);body.setGravity(Gravity.CENTER);
         page=new FrameLayout(host);
@@ -248,15 +242,12 @@ final class MusicViewer implements AutoCloseable {
         leftColumn.setGravity(Gravity.CENTER);
         // Leaves the corner free for the back key that floats over the column.
         leftColumn.setPadding(0,host.dp(50),0,0);
-        // Volume lives at the head of the album column and stays on screen at all times.
+        // Volume lives at the head of the album column and stays on screen at all times. It sits
+        // on the same left edge as the back key, with no icon in front of the track.
         volumeRow=new LinearLayout(host);
         volumeRow.setOrientation(LinearLayout.HORIZONTAL);
         volumeRow.setGravity(Gravity.CENTER_VERTICAL);
-        volumeRow.setPadding(host.dp(4),0,host.dp(6),0);
-        volumeIcon=host.iconButton("volume","音量",()->{});
-        volumeIcon.setClickable(false);volumeIcon.setFocusable(false);
-        volumeIcon.setContentDescription("音量");
-        volumeRow.addView(volumeIcon,new LinearLayout.LayoutParams(host.dp(38),host.dp(38)));
+        volumeRow.setPadding(0,0,host.dp(6),0);
         volumeBar=new SeekBar(host);
         volumeBar.setMax(20);
         volumeBar.setProgress(Math.round(VolumeControl.percent(host)/5f));
@@ -266,11 +257,11 @@ final class MusicViewer implements AutoCloseable {
         volumeBar.setContentDescription("音量");
         volumeRow.addView(volumeBar,new LinearLayout.LayoutParams(0,host.dp(34),1));
         volumeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onStartTrackingTouch(SeekBar bar){cancelAutoHide();}
-            public void onStopTrackingTouch(SeekBar bar){scheduleHide();}
+            public void onStartTrackingTouch(SeekBar bar){}
+            public void onStopTrackingTouch(SeekBar bar){}
             public void onProgressChanged(SeekBar bar,int position,boolean user){
                 if(user)VolumeControl.setPercent(host,position*5);
-                syncVolumeIcon();
+                syncVolumeBar();
             }
         });
         leftColumn.addView(volumeRow,new LinearLayout.LayoutParams(-1,host.dp(44)));
@@ -334,7 +325,6 @@ final class MusicViewer implements AutoCloseable {
         artist.addOnLayoutChangeListener((view,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->fitCover.run());
         GestureDetector swipe=new GestureDetector(host,new GestureDetector.SimpleOnGestureListener(){
             @Override public boolean onDown(MotionEvent e){return true;}
-            @Override public boolean onSingleTapConfirmed(MotionEvent e){toggleControls();return true;}
             @Override public boolean onFling(MotionEvent start,MotionEvent end,float vx,float vy){
                 if(start!=null && Math.abs(end.getX()-start.getX())>host.dp(55) && Math.abs(vx)>Math.abs(vy)) {
                     change(vx<0?1:-1,false);return true;
@@ -343,9 +333,6 @@ final class MusicViewer implements AutoCloseable {
             }
         });
         cover.setOnTouchListener((v,e)->swipe.onTouchEvent(e));
-        info.setOnClickListener(v->toggleControls());
-        title.setOnClickListener(v->toggleControls());
-        artist.setOnClickListener(v->toggleControls());
         info.setFocusable(false);title.setFocusable(false);artist.setFocusable(false);
         rightPane=new FrameLayout(host);
         tabColumn=new LinearLayout(host);
@@ -376,13 +363,8 @@ final class MusicViewer implements AutoCloseable {
         panesSwapped=host.musicPanesSwapped();
         lyricsView=new LyricsPanel(host);
         lyricsView.setListener(new LyricsPanel.Listener(){
-            @Override public void onTap(){
-                if(controlsShown)return;
-                showControls(true);
-            }
-            @Override public void onLineTap(int index){
-                if(controlsShown)seekLyric(index);
-            }
+            @Override public void onTap(){}
+            @Override public void onLineTap(int index){seekLyric(index);}
             @Override public void onUserScroll(){setFollowing(false);}
             @Override public void onScrollIdle(){
                 ui.removeCallbacks(resumeFollow);
@@ -428,13 +410,9 @@ final class MusicViewer implements AutoCloseable {
             }
             // In portrait the controls float over the album page, so the cover must stay above them.
             int infoBottom=narrow?(bottomControls.getHeight()>0?bottomControls.getHeight()+host.dp(8):host.dp(150)):0;
-            if(narrow){
-                if(info.getPaddingTop()!=host.dp(52)||info.getPaddingBottom()!=infoBottom){
-                    info.setPadding(0,host.dp(52),0,infoBottom);
-                    fitCover.run();
-                }
-            }else if(info.getPaddingTop()!=host.dp(4)||info.getPaddingBottom()!=0){
-                info.setPadding(0,host.dp(4),0,0);
+            int infoTop=host.dp(narrow?6:2);
+            if(info.getPaddingTop()!=infoTop||info.getPaddingBottom()!=infoBottom){
+                info.setPadding(0,infoTop,0,infoBottom);
                 fitCover.run();
             }
             if(narrow&&pagerDots.getParent()!=null){
@@ -596,7 +574,7 @@ final class MusicViewer implements AutoCloseable {
         stopped=true;paused=true;ended=false;generation++;
         if(job!=null)job.cancel(true);
         ui.removeCallbacks(tick);
-        cancelAutoHide();endPreview();
+        cancelAutoHide();
         player=null;server=null;dragging=false;
         root.setKeepScreenOn(false);
         updateCoverPlayback(false);clearBufferingRate();
@@ -606,7 +584,7 @@ final class MusicViewer implements AutoCloseable {
         lyricSeekTarget=-1;lyricTime=0;updateLyrics(0);
         host.updateIcon(play,"play","播放");
         stop.setEnabled(false);
-        queueOpen=false;contentTab=0;setFollowing(true);showControls(true);
+        queueOpen=false;contentTab=0;setFollowing(true);syncLayout();
         if(playback!=null)playback.detach(playbackListener);
         playback=null;
         if(bound){host.unbindService(playbackConnection);bound=false;}
@@ -654,12 +632,11 @@ final class MusicViewer implements AutoCloseable {
         LinearLayout.LayoutParams albumSpace=new LinearLayout.LayoutParams(0,-1,1);
         LinearLayout.LayoutParams contentSpace=new LinearLayout.LayoutParams(0,-1,1.35f);
         LinearLayout.LayoutParams swapSpace=new LinearLayout.LayoutParams(host.dp(60),-1);
-        leftColumn.addView(volumeRow,new LinearLayout.LayoutParams(-1,host.dp(narrow?44:34)));
+        leftColumn.addView(volumeRow,new LinearLayout.LayoutParams(-1,host.dp(52)));
         leftColumn.addView(info,new LinearLayout.LayoutParams(-1,0,1));
-        // Landscape keeps a slimmer album column so the record can grow; the volume strip steps
-        // aside for the floating back key instead of sitting under it.
-        leftColumn.setPadding(0,host.dp(narrow?50:4),0,0);
-        volumeRow.setPadding(host.dp(narrow?4:62),0,host.dp(6),0);
+        // The volume track sits on the back key's line, starting where that key ends: one header row.
+        leftColumn.setPadding(0,0,0,0);
+        volumeRow.setPadding(host.dp(60),0,host.dp(6),0);
         time.setTextSize(narrow?20:17);
         LinearLayout.LayoutParams progressSpace=(LinearLayout.LayoutParams)progress.getLayoutParams();
         if(progressSpace.height!=host.dp(narrow?48:40)){progressSpace.height=host.dp(narrow?48:40);progress.setLayoutParams(progressSpace);}
@@ -700,7 +677,11 @@ final class MusicViewer implements AutoCloseable {
     }
 
     /** Called by the host after a rotation or window resize; playback state is untouched. */
-    void layoutMode(){applyLayout();}
+    void layoutMode(){
+        applyLayout();
+        // Rotation rebuilds the tree; keep the focus ring on the play key instead of the seek bar.
+        play.requestFocus();
+    }
 
     /** Six keys share the row; the follow key only appears while the lyrics are being browsed. */
     private void arrangeControls(){
@@ -742,7 +723,7 @@ final class MusicViewer implements AutoCloseable {
         contentTab=tab;
         queueOpen=tab==1;
         if(queueOpen){
-            exitAt=0;endPreview();setFollowing(true);cancelAutoHide();
+            exitAt=0;setFollowing(true);cancelAutoHide();
             ((BaseAdapter)queueView.getAdapter()).notifyDataSetChanged();
             queueView.setItemChecked(index,true);
             queueView.setSelection(index);
@@ -751,11 +732,10 @@ final class MusicViewer implements AutoCloseable {
         if(!queueOpen)scheduleHide();
     }
 
-    /** The bar's icon doubles as the mute hint. */
-    private void syncVolumeIcon(){
+    /** Volume changes can come from the hardware keys, so the track follows the system value. */
+    private void syncVolumeBar(){
         int percent=VolumeControl.percent(host);
         if(volumeBar.getProgress()!=Math.round(percent/5f))volumeBar.setProgress(Math.round(percent/5f));
-        volumeIcon.setAlpha(percent<=0?0.45f:1f);
     }
 
     private View dotView(){
@@ -831,26 +811,8 @@ final class MusicViewer implements AutoCloseable {
         String[] labels={"顺序播放","单曲循环","列表循环","随机播放"};
         host.updateIcon(modes,new String[]{"sequence","repeatOne","repeat","shuffle"}[Math.floorMod(mode,4)],labels[Math.floorMod(mode,4)]);
     }
-    private void toggleControls(){
-        if(controlsShown)hideControls();else showControls(true);
-    }
-
-    private void showControls(boolean focus){
-        endPreview();
-        controlsShown=true;
-        syncLayout();
-        if(focus)play.requestFocusFromTouch();
-        scheduleHide();
-    }
-
-    private void hideControls(){
-        cancelAutoHide();
-        controlsShown=false;
-        setFollowing(true);
-        syncLayout();
-    }
-
-    private void cancelAutoHide(){ui.removeCallbacks(autoHide);}
+    /** The transport bar is always on screen, so there is nothing to schedule or cancel any more. */
+    private void cancelAutoHide(){}
 
     /** Switching songs releases the old player before the new one exists; never trust the cached reference. */
     private MediaPlayer activePlayer(){
@@ -860,23 +822,14 @@ final class MusicViewer implements AutoCloseable {
         return current==null||current.isReleased()?null:current;
     }
 
-    private boolean canAutoHide(){
-        MediaPlayer active=activePlayer();
-        return controlsShown&&!queueOpen&&!paused&&!dragging&&!touchActive&&heldKeys.isEmpty()
-                &&automatic&&narrow&&active!=null&&active.isPlaying();
-    }
-
-    private void scheduleHide(){
-        cancelAutoHide();
-        if(canAutoHide())ui.postDelayed(autoHide,4000);
-    }
+    private void scheduleHide(){}
 
     private void syncLayout(){
         boolean chrome=controlsShown;
         top.setVisibility(chrome?View.VISIBLE:View.GONE);
         controls.setVisibility(chrome?View.VISIBLE:View.INVISIBLE);
         controls2.setVisibility(chrome&&follow.getVisibility()==View.VISIBLE?View.VISIBLE:View.INVISIBLE);
-        boolean progressVisible=controlsShown||seekPreview;
+        boolean progressVisible=true;
         time.setVisibility(progressVisible?View.VISIBLE:View.INVISIBLE);
         progress.setVisibility(progressVisible?View.VISIBLE:View.INVISIBLE);
         progress.setFocusable(chrome);
@@ -897,14 +850,13 @@ final class MusicViewer implements AutoCloseable {
             pagerDots.setVisibility(View.GONE);
         }
         updateDots();
-        syncVolumeIcon();
+        syncVolumeBar();
         rightPane.post(fitPane);
         leftColumn.post(fitPane);
     }
 
     private void toggleQueue(){
         if(queueOpen){closeQueue();return;}
-        controlsBeforeQueue=controlsShown;
         setContentTab(1);
         queueView.requestFocusFromTouch();
     }
@@ -912,7 +864,6 @@ final class MusicViewer implements AutoCloseable {
     private void closeQueue(){
         queueOpen=false;
         contentTab=0;
-        if(controlsShown!=controlsBeforeQueue)controlsShown=controlsBeforeQueue;
         syncLayout();
         if(controlsShown)queueButton.requestFocusFromTouch();
         scheduleHide();
@@ -921,39 +872,10 @@ final class MusicViewer implements AutoCloseable {
     void back(){
         if(queueOpen){closeQueue();return;}
         if(lyricCursor>=0){setFollowing(true);play.requestFocusFromTouch();return;}
-        if(controlsShown){hideControls();exitAt=0;return;}
-        if(seekPreview){endPreview();syncLayout();exitAt=0;return;}
         long now=SystemClock.elapsedRealtime();
         if(exitAt>0&&now-exitAt<=2400){host.closeMediaViewer();return;}
         exitAt=now;
         Toast.makeText(host,"再次按返回退出音乐播放",Toast.LENGTH_SHORT).show();
-    }
-
-    private void seekFromHidden(int direction,int repeats){
-        MediaPlayer active=activePlayer();
-        if(active==null||!active.isSeekable()||active.getLength()<=0)return;
-        long current=Math.max(0,active.getTime()),length=active.getLength();
-        if(!seekPreview){previewOrigin=current;previewTarget=current;}
-        long step=TvSeekPolicy.stepMillis(host.seekStep(),repeats);
-        previewTarget=Math.max(0,Math.min(length-1,previewTarget+direction*step));
-        seekPreview=true;
-        previewDeadline=SystemClock.uptimeMillis()+2000;
-        syncLayout();
-        seek(previewTarget);
-        ui.removeCallbacks(hideSeekPreview);
-        ui.postAtTime(hideSeekPreview,previewDeadline);
-    }
-
-    private void hideSeekPreview(){
-        if(!seekPreview)return;
-        long now=SystemClock.uptimeMillis();
-        if(now<previewDeadline){ui.postAtTime(hideSeekPreview,previewDeadline);return;}
-        endPreview();syncLayout();
-    }
-
-    private void endPreview(){
-        seekPreview=false;previewTarget=-1;previewOrigin=-1;
-        ui.removeCallbacks(hideSeekPreview);
     }
 
     boolean key(KeyEvent event){
@@ -989,16 +911,6 @@ final class MusicViewer implements AutoCloseable {
                     browseLyric(code==KeyEvent.KEYCODE_DPAD_UP?-1:1);
                 return true;
             }
-        }
-        if(!controlsShown){
-            if(code==KeyEvent.KEYCODE_DPAD_UP){if(down&&event.getRepeatCount()==0){showControls(true);}return true;}
-            if(code==KeyEvent.KEYCODE_DPAD_DOWN){if(down&&event.getRepeatCount()==0)toggleQueue();return true;}
-            if(code==KeyEvent.KEYCODE_DPAD_LEFT||code==KeyEvent.KEYCODE_DPAD_RIGHT){
-                if(down&&event.getRepeatCount()%4==0)seekFromHidden(code==KeyEvent.KEYCODE_DPAD_LEFT?-1:1,event.getRepeatCount());
-                return true;
-            }
-            if(confirm){if(down&&event.getRepeatCount()==0)toggle();return true;}
-            return false;
         }
         if(progress.hasFocus()&&code==KeyEvent.KEYCODE_DPAD_UP&&!lyrics.isEmpty()&&lyricsSynced){
             if(down){
@@ -1044,7 +956,7 @@ final class MusicViewer implements AutoCloseable {
         stopped=false;stop.setEnabled(true);
         lastDuration=0;
         ui.removeCallbacks(tick);ui.post(tick);
-        cancelAutoHide();endPreview();
+        cancelAutoHide();
         ended=false;
         int token=++generation;
         if(job!=null)job.cancel(true);

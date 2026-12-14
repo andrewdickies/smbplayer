@@ -343,21 +343,13 @@ public final class MainActivity extends Activity {
         if (playing) applyVideoWindow();
     }
 
-    /** In portrait the picture keeps a bounded region at the top while the controls show, and fills the screen when they hide. */
+    /** The picture always fills the frame: landscape is centred no matter how the bars behave, portrait just follows. */
     private void applyVideoWindow() {
         if (videoLayout == null || videoFrame == null) return;
-        int height = videoFrame.getHeight();
-        if (height <= 0) return;
         FrameLayout.LayoutParams space = (FrameLayout.LayoutParams) videoLayout.getLayoutParams();
-        int target = -1;
-        int gravity = Gravity.CENTER;
-        if (narrowWindow()) {
-            target = controlsShown ? Math.max(1, Math.round(height * 0.58f)) : height;
-            gravity = Gravity.TOP;
-        }
-        if (space.height != target || space.gravity != gravity) {
-            space.height = target;
-            space.gravity = gravity;
+        if (space.height != -1 || space.gravity != Gravity.CENTER) {
+            space.height = -1;
+            space.gravity = Gravity.CENTER;
             videoLayout.setLayoutParams(space);
         }
     }

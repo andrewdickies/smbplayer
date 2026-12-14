@@ -1,3 +1,12 @@
+# 1.3.6 验证记录
+
+- Redmi K30 覆盖安装 1.3.6，`versionName=1.3.6`。
+- 竖屏：返回键那一行右侧直接是音量条，没有图标；点屏幕中央不再收起控制栏，时间/进度/六个键一直显示。截图 `dist/q2.png`。
+- 横屏：音量条同样贴在返回键那一行，控件常驻；旋转后焦点落在播放键而不是进度条。截图 `dist/q4.png`。
+- 删除了 `root.setOnClickListener`（点屏幕显隐）、封面单击显隐、标题/歌手点击显隐、`DPAD_UP` 呼出控制栏，以及隐藏状态下的 `DPAD_DOWN` 开队列、左右键预览跳转这一整块逻辑；`scheduleHide/cancelAutoHide` 变成空实现。
+- 视频：`applyVideoWindow` 不再按竖屏 58% 贴顶，横竖屏都填满并 `Gravity.CENTER`，与控制栏、状态栏显隐无关。本轮未在真机单独截屏（需进视频目录），逻辑上画面撑满即居中。
+- 原“无歌词占位、标签切换、互换动画、进度拖动、点歌词”等 1.3.5 已验证项不受影响，回归截图 `dist/o10.png`（歌词页）。
+
 # 1.3.5 验证记录
 
 - Redmi K30（Android 12 / MIUI 13）覆盖安装 1.3.5，`versionName=1.3.5`；横竖屏用 `settings put system accelerometer_rotation 0` + `user_rotation 0/1` 强制切换，界面就地重排。
