@@ -350,10 +350,14 @@ public final class MainActivity extends Activity {
         if (height <= 0) return;
         FrameLayout.LayoutParams space = (FrameLayout.LayoutParams) videoLayout.getLayoutParams();
         int target = -1;
-        if (narrowWindow()) target = controlsShown ? Math.max(1, Math.round(height * 0.58f)) : height;
-        if (space.height != target || space.gravity != Gravity.TOP) {
+        int gravity = Gravity.CENTER;
+        if (narrowWindow()) {
+            target = controlsShown ? Math.max(1, Math.round(height * 0.58f)) : height;
+            gravity = Gravity.TOP;
+        }
+        if (space.height != target || space.gravity != gravity) {
             space.height = target;
-            space.gravity = Gravity.TOP;
+            space.gravity = gravity;
             videoLayout.setLayoutParams(space);
         }
     }

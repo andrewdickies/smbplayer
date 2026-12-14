@@ -1,3 +1,18 @@
+# 1.3.5 验证记录
+
+- Redmi K30（Android 12 / MIUI 13）覆盖安装 1.3.5，`versionName=1.3.5`；横竖屏用 `settings put system accelerometer_rotation 0` + `user_rotation 0/1` 强制切换，界面就地重排。
+- 竖屏封面页：状态栏常显；顶部喇叭图标 + 音量条常显；黑胶边缘、曲名歌手、页码圆点、时间 / 进度、六个键单行排列，返回键与音量条不再重叠。截图 `dist/d2.png`、`dist/m1.png`。
+- 竖屏内容页：顶部“歌词 / 播放列表”标签，选中项加粗高亮；滑到歌词页时圆点高亮右点，滑回封面页高亮左点。截图 `dist/i1.png`。
+- 进度条拖动：`input swipe 400 2033 950 2033`（窗口坐标 1967 起的进度条内）后进度从 00:19 跳到 03:31（03:35 曲目），确认拖动进入拖动态；此前根布局无条件把横向拖动判成翻页并 `return true`，SeekBar 只收到 DOWN。截屏 `dist/f4.png`。
+- 点歌词：暂停在 00:06 时点“旅人匆匆地赶路啊”，高亮落到该句且进度跳到 00:41，不再错位。截图 `dist/h4.png`、`dist/h5.png`。
+- 无歌词：播放 `nas / music / ZABO - Mantra.mp3`（无同名 .lrc）时内容区显示“这首歌没有歌词”。截图 `dist/m9.png`。
+- 歌词边界：控制栏显示时歌词区自动停在时间 / 进度上方，不再压字；面板上下边缘渐隐，滚出面板的句子不再被硬切。截图 `dist/h2.png`、`dist/i1.png`。
+- 横屏：左侧专辑列（音量条、黑胶、曲名歌手、时间进度、六键）加右侧“歌词 / 播放列表”标签页；点互换键后两栏左右对调并带过渡动画，退出重进保持。截图 `dist/l2.png`、`dist/l3.png`。
+- 横屏不再自动隐藏控制栏，专辑列尺寸稳定，封面按剩余高度取到最大（约 300 px @1080p），按键与进度条收窄一档。
+- 播放列表页：列表最后一行不再被页码圆点压住（队列页隐藏圆点）。
+- 视频横屏居中、图片切换动画为代码层修改（`MainActivity.applyVideoWindow` 横屏 `Gravity.CENTER` + 填满高度；`PhotoViewer.change` 260ms 位移 + 淡入），本轮未在真机上单独截屏，留待下次带多图目录与视频目录时复验。
+- 临时诊断日志 `SmbMusicTouch` 与 `RuntimeException("who")` 已全部删除。
+
 # 1.3.4 验证记录
 
 - Redmi K30（Android 12 / MIUI 13）覆盖安装 1.3.4，`versionCode=134 versionName=1.3.4`；全程 `cmd media_session volume --stream 3` 为 0，静音测试。

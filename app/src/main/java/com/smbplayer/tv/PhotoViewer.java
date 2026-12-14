@@ -419,7 +419,16 @@ final class PhotoViewer implements AutoCloseable {
     private void change(int delta,boolean manual){
         if(manual)pauseShow();
         int target=Math.floorMod(index+delta,photos.size());
-        if(target!=index)load(target);
+        if(target==index)return;
+        // The next picture slides in from the side the finger swiped towards.
+        float shift=(root.getWidth()>0?root.getWidth():host.dp(360))*0.26f;
+        image.animate().cancel();
+        image.setTranslationX(delta>0?shift:-shift);
+        image.setAlpha(0.5f);
+        image.animate().translationX(0f).alpha(1f).setDuration(260)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                .withEndAction(()->image.setTranslationX(0f)).start();
+        load(target);
     }
 
     // A 20 MB diagram takes far longer than a phone snapshot, so the deadline scales with the file.

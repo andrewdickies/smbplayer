@@ -4,8 +4,12 @@ package com.smbplayer.tv;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.text.TextPaint;
 import android.text.TextUtils;
@@ -42,7 +46,9 @@ final class LyricsPanel extends View {
     private final TextPaint idlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint activePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Paint cursorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint fadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF cursorRect = new RectF();
+    private Shader fadeShader;
     private final int touchSlop;
     private final float density;
     private final float textSize;
@@ -295,6 +301,12 @@ final class LyricsPanel extends View {
 
     @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
+        // Rows that scroll past the edges fade out instead of being cut in half by the clip.
+        fadeShader = new LinearGradient(0f, 0f, 0f, Math.max(1f, height),
+                new int[]{0x00000000, 0xff000000, 0xff000000, 0x00000000},
+                new float[]{0f, 0.10f, 0.90f, 1f}, Shader.TileMode.CLAMP);
+        fadePaint.setShader(fadeShader);
+        fadePaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
         layoutRows();
         if (following) followActive();
         else offset = clampOffset(offset);
@@ -303,6 +315,7 @@ final class LyricsPanel extends View {
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         if (rows.length == 0 || getHeight() <= 0) return;
+        int layer = canvas.saveLayer(0f, 0f, getWidth(), getHeight(), null);
         float height = getHeight();
         float middle = height / 2f;
         float half = height / 2f;
@@ -331,6 +344,8 @@ final class LyricsPanel extends View {
         }
         idlePaint.setAlpha(255);
         activePaint.setAlpha(255);
+        if (fadeShader != null) canvas.drawRect(0f, 0f, getWidth(), getHeight(), fadePaint);
+        canvas.restoreToCount(layer);
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
