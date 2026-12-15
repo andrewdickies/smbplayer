@@ -250,12 +250,15 @@ final class MusicViewer implements AutoCloseable {
         volumeRow.setGravity(Gravity.CENTER_VERTICAL);
         volumeRow.setPadding(0,0,host.dp(6),0);
         volumeBar=new SeekBar(host);
+        volumeBar.setId(View.generateViewId());
         volumeBar.setMax(20);
         volumeBar.setProgress(Math.round(VolumeControl.percent(host)/5f));
         volumeBar.setPadding(host.dp(8),host.dp(4),host.dp(8),host.dp(4));
         volumeBar.setThumbTintList(android.content.res.ColorStateList.valueOf(0xff69e1f3));
         volumeBar.setProgressDrawable(host.tvProgressTrack());
         volumeBar.setContentDescription("音量");
+        // A seek bar paints its own track, so it needs an explicit highlight to show the remote is on it.
+        volumeBar.setBackground(focusFrame(host.dp(9)));
         volumeRow.addView(volumeBar,new LinearLayout.LayoutParams(0,host.dp(34),1));
         volumeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onStartTrackingTouch(SeekBar bar){}
@@ -385,6 +388,8 @@ final class MusicViewer implements AutoCloseable {
         queuePanel.setPadding(0,host.dp(4),0,0);
         queueView=new ListView(host);
         queueView.setFocusableInTouchMode(true);
+        // Remote-friendly too: the swap key links straight into the visible list.
+        queueView.setFocusable(true);
         queueView.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
         queueView.setContentDescription("歌曲队列");
         host.styleListFocus(queueView,0x2268c9dd);
@@ -511,7 +516,22 @@ final class MusicViewer implements AutoCloseable {
         pagerDots.setVisibility(View.GONE);
         pagerDots.setOnClickListener(view -> switchPage(pagerPage==0?1:-1));
         progress.setNextFocusDownId(play.getId());
+        // Direct neighbours in the album column, so Up/Down always walks the column instead of guessing.
+        progress.setNextFocusUpId(volumeBar.getId());
+        volumeBar.setNextFocusDownId(progress.getId());
+        volumeBar.setNextFocusLeftId(backButton.getId());
+        backButton.setNextFocusRightId(volumeBar.getId());
         lyricsView.setId(View.generateViewId());
+        // Focus is the only way in: the cursor appears on the line being sung, and leaving resumes following.
+        lyricsView.setOnFocusChangeListener((view,hasFocus)->{
+            if(hasFocus){
+                setFollowing(false);
+                lyricCursor=Math.max(0,activeLine);
+                lyricsView.setCursor(lyricCursor);
+            }else if(lyricCursor>=0){
+                setFollowing(true);
+            }
+        });
         queueView.setId(View.generateViewId());
         queueView.setNextFocusDownId(queueButton.getId());
         queueButton.setOnKeyListener((view,key,event)->{
@@ -763,6 +783,18 @@ final class MusicViewer implements AutoCloseable {
         return dot;
     }
 
+    /** Rounded accent outline that appears only while the remote's cursor sits on this control. */
+    private android.graphics.drawable.Drawable focusFrame(float radius){
+        android.graphics.drawable.GradientDrawable border=new android.graphics.drawable.GradientDrawable();
+        border.setCornerRadius(radius);
+        border.setColor(0x33203136);
+        border.setStroke(host.dp(2),MainActivity.ACCENT);
+        android.graphics.drawable.StateListDrawable state=new android.graphics.drawable.StateListDrawable();
+        state.addState(new int[]{android.R.attr.state_focused},border);
+        state.addState(new int[]{},new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        return state;
+    }
+
     private void updateDots(){
         pageDot0.setAlpha(pagerPage==0?1f:0.32f);
         pageDot1.setAlpha(pagerPage==1?1f:0.32f);
@@ -857,6 +889,8 @@ final class MusicViewer implements AutoCloseable {
         lyricsView.setSeekEnabled(chrome);
         boolean hasLyrics=!lyrics.isEmpty();
         lyricsView.setVisibility(contentTab==0&&hasLyrics?View.VISIBLE:View.GONE);
+        // The lyric panel takes focus like any other control now; entering it is what starts line browsing.
+        lyricsView.setFocusable(contentTab==0&&hasLyrics);
         emptyLabel.setVisibility(contentTab==0&&!hasLyrics?View.VISIBLE:View.GONE);
         queuePanel.setVisibility(contentTab==1?View.VISIBLE:View.GONE);
         if(narrow){
@@ -927,27 +961,17 @@ final class MusicViewer implements AutoCloseable {
             return true;
         }
         if(queueOpen)return false;
+        // With the cursor inside the lyric panel, Up/Down walk the lines and confirm seeks; Left/Right
+        // stay free so the D-pad can still leave the panel.
         if(lyricCursor>=0){
             if(confirm){
                 if(down&&event.getRepeatCount()==0)seekLyric(lyricCursor);
                 return true;
             }
-            if(code>=KeyEvent.KEYCODE_DPAD_UP&&code<=KeyEvent.KEYCODE_DPAD_RIGHT){
-                if(down&&(code==KeyEvent.KEYCODE_DPAD_UP||code==KeyEvent.KEYCODE_DPAD_DOWN))
-                    browseLyric(code==KeyEvent.KEYCODE_DPAD_UP?-1:1);
+            if(code==KeyEvent.KEYCODE_DPAD_UP||code==KeyEvent.KEYCODE_DPAD_DOWN){
+                if(down)browseLyric(code==KeyEvent.KEYCODE_DPAD_UP?-1:1);
                 return true;
             }
-        }
-        if(progress.hasFocus()&&code==KeyEvent.KEYCODE_DPAD_UP&&!lyrics.isEmpty()&&lyricsSynced){
-            if(down){
-                setFollowing(false);
-                lyricCursor=Math.max(0,activeLine);
-                lyricsView.setFocusable(true);
-                lyricsView.setFocusableInTouchMode(true);
-                lyricsView.requestFocusFromTouch();
-                lyricsView.setCursor(lyricCursor);
-            }
-            return true;
         }
         return false;
     }
@@ -1185,7 +1209,6 @@ final class MusicViewer implements AutoCloseable {
         if(value){
             lyricCursor=-1;
             lyricsView.setCursor(-1);
-            lyricsView.setFocusable(false);
         }
         if(!value)cancelAutoHide();else scheduleHide();
     }
