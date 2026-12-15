@@ -30,7 +30,7 @@ final class MusicViewer implements AutoCloseable {
     private final LinearLayout leftColumn, tabColumn, tabRow, volumeRow, bottomControls, chrome;
     private final TextView tabLyrics, tabQueue, emptyLabel;
     private final SeekBar volumeBar;
-    private LinearLayout controls2, pagerDots;
+    private LinearLayout pagerDots;
     private View pageDot0, pageDot1;
     private final Runnable fitCover;
     private final FrameLayout.LayoutParams lyricSpace, queueSpace;
@@ -276,7 +276,7 @@ final class MusicViewer implements AutoCloseable {
                 // A dark rim turns the rounded artwork into a record.
                 float radius=Math.min(getWidth(),getHeight())/2f;
                 if(radius<=0)return;
-                float rim=radius*0.075f;
+                float rim=radius*0.095f;
                 discPaint.setStyle(Paint.Style.STROKE);
                 discPaint.setStrokeWidth(rim);
                 discPaint.setColor(0xf0151819);
@@ -310,11 +310,12 @@ final class MusicViewer implements AutoCloseable {
             int labels=titleFont.bottom-titleFont.top+title.getCompoundPaddingTop()+title.getCompoundPaddingBottom()
                     +artistFont.bottom-artistFont.top+artist.getCompoundPaddingTop()+artist.getCompoundPaddingBottom();
             // Portrait trades width for height: the cover may take most of the page instead of a side pane.
+            // Landscape leaves a little air around the record so the column does not look packed.
             int heightLimit=narrow
                     ?(availableHeight-labels-coverSpace.bottomMargin)*68/100
-                    :Math.max(0,availableHeight-labels-coverSpace.bottomMargin);
-            int widthLimit=narrow?info.getWidth()*88/100:info.getWidth()*86/100;
-            int cap=narrow?Math.min(host.dp(420),Math.max(coverSize,host.dp(320))):host.dp(420);
+                    :Math.max(0,(availableHeight-labels-coverSpace.bottomMargin)*82/100);
+            int widthLimit=narrow?info.getWidth()*88/100:info.getWidth()*62/100;
+            int cap=narrow?Math.min(host.dp(420),Math.max(coverSize,host.dp(320))):host.dp(340);
             int size=Math.min(cap,Math.min(widthLimit,heightLimit));
             if(size>0&&size!=coverSpace.width){
                 coverSpace.width=coverSpace.height=size;
@@ -357,9 +358,13 @@ final class MusicViewer implements AutoCloseable {
         emptyLabel.setGravity(Gravity.CENTER);
         emptyLabel.setVisibility(View.GONE);
         paneSwap=host.iconButton("swap","交换封面与歌词位置",this::togglePanes);
-        paneSwap.setFocusable(false);
+        // Reachable by the remote: it sits between the two columns, so the D-pad can land on it.
+        paneSwap.setFocusable(true);
+        paneSwap.setId(View.generateViewId());
         paneSwapBar=new FrameLayout(host);
         paneSwapBar.setFocusable(false);
+        // A focused swap key lights up on the bar itself; the bar must not swallow focus first.
+        paneSwapBar.setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
         paneSwapBar.addView(paneSwap,new FrameLayout.LayoutParams(host.dp(52),host.dp(52),Gravity.CENTER));
         panesSwapped=host.musicPanesSwapped();
         lyricsView=new LyricsPanel(host);
@@ -494,9 +499,6 @@ final class MusicViewer implements AutoCloseable {
             LinearLayout.LayoutParams size=(LinearLayout.LayoutParams)button.getLayoutParams();
             size.setMargins(host.dp(4),0,host.dp(4),0);
         }
-        controls2=new LinearLayout(host);
-        controls2.setGravity(Gravity.CENTER);controls2.setClickable(true);controls2.setFocusable(false);
-        bottomControls.addView(controls2,new LinearLayout.LayoutParams(-1,-2));
         pagerDots=new LinearLayout(host);
         pagerDots.setOrientation(LinearLayout.HORIZONTAL);pagerDots.setGravity(Gravity.CENTER);pagerDots.setFocusable(false);
         // The dots are a tap target as well as an indicator, so they get room around the 8dp dots.
@@ -677,6 +679,26 @@ final class MusicViewer implements AutoCloseable {
         leftColumn.post(fitPane);
     }
 
+    /** The swap key sits between the columns, so both sides link across it instead of jumping around. */
+    private void linkPaneFocus(){
+        if(narrow)return;
+        View content=contentTab==1?queueView:lyricsView;
+        int swap=paneSwap.getId();
+        View albumEdge=controls.getChildCount()>0?(panesSwapped?controls.getChildAt(0):controls.getChildAt(controls.getChildCount()-1)):progress;
+        // One side holds the album, the other the lyrics; the swap key is the bridge between them.
+        if(panesSwapped){
+            albumEdge.setNextFocusLeftId(swap);
+            paneSwap.setNextFocusRightId(albumEdge.getId());
+            paneSwap.setNextFocusLeftId(content.getId());
+            content.setNextFocusRightId(swap);
+        }else{
+            albumEdge.setNextFocusRightId(swap);
+            paneSwap.setNextFocusLeftId(albumEdge.getId());
+            paneSwap.setNextFocusRightId(content.getId());
+            content.setNextFocusLeftId(swap);
+        }
+    }
+
     /** Called by the host after a rotation or window resize; playback state is untouched. */
     void layoutMode(){
         applyLayout();
@@ -685,11 +707,10 @@ final class MusicViewer implements AutoCloseable {
     }
 
     /** Six keys share the row; the follow key only appears while the lyrics are being browsed. */
+    /** Six keys share one row; the follow key is gone because a stray row used to lift the transport bar. */
     private void arrangeControls(){
         Button[] primary={modes,previousButton,play,nextButton,stop,queueButton};
-        Button[] secondary={follow};
         controls.removeAllViews();
-        controls2.removeAllViews();
         for(Button button:primary){
             button.setNextFocusUpId(progress.getId());
             button.setNextFocusDownId(button.getId());
@@ -702,15 +723,7 @@ final class MusicViewer implements AutoCloseable {
             button.setLayoutParams(size);
             controls.addView(button);
         }
-        for(Button button:secondary){
-            button.setNextFocusUpId(progress.getId());
-            button.setNextFocusDownId(button.getId());
-            LinearLayout.LayoutParams size=(LinearLayout.LayoutParams)button.getLayoutParams();
-            size.setMargins(host.dp(4),0,host.dp(4),0);
-            button.setLayoutParams(size);
-            controls2.addView(button);
-        }
-        controls2.setVisibility(View.GONE);
+        follow.setVisibility(View.GONE);
     }
 
     private TextView tabLabel(String label){
@@ -791,6 +804,7 @@ final class MusicViewer implements AutoCloseable {
     }
 
     private void togglePanes(){
+        boolean fromKey=paneSwap.hasFocus();
         panesSwapped=!panesSwapped;
         host.musicPanesSwapped(panesSwapped);
         applyLayout();
@@ -801,6 +815,8 @@ final class MusicViewer implements AutoCloseable {
                 column.setTranslationX(shift);
                 column.animate().translationX(0f).setDuration(260).start();
             }
+            // Rebuilding the row drops focus; keep the remote's cursor on the key that was pressed.
+            if(fromKey)paneSwap.post(paneSwap::requestFocus);
         }
         scheduleHide();
     }
@@ -834,7 +850,6 @@ final class MusicViewer implements AutoCloseable {
         boolean chrome=controlsShown;
         top.setVisibility(chrome?View.VISIBLE:View.GONE);
         controls.setVisibility(chrome?View.VISIBLE:View.INVISIBLE);
-        controls2.setVisibility(chrome&&follow.getVisibility()==View.VISIBLE?View.VISIBLE:View.INVISIBLE);
         boolean progressVisible=true;
         time.setVisibility(progressVisible?View.VISIBLE:View.INVISIBLE);
         progress.setVisibility(progressVisible?View.VISIBLE:View.INVISIBLE);
@@ -856,6 +871,7 @@ final class MusicViewer implements AutoCloseable {
             pagerDots.setVisibility(View.GONE);
         }
         updateDots();
+        linkPaneFocus();
         syncVolumeBar();
         rightPane.post(fitPane);
         leftColumn.post(fitPane);
