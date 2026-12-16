@@ -1031,12 +1031,21 @@ final class MusicViewer implements AutoCloseable {
         syncLayout();
         SmbPlaybackServer bridge=server;
         List<MainActivity.Entry> lyricFiles=new ArrayList<>(sidecars);
+        // 0 reads the .lrc file first, 1 reads the embedded tag first; the other is the fallback.
+        boolean tagFirst=host.lyricSource()==1;
         job=worker.submit(()->{
-            List<Lyrics.Line> lines=readLyrics(song,lyricFiles);
+            List<Lyrics.Line> lines=Collections.emptyList();
             boolean synced=true;
-            if(lines.isEmpty()){
+            if(tagFirst){
                 EmbeddedLyrics.Result embedded=readEmbeddedLyrics(song);
                 if(embedded!=null&&!embedded.isEmpty()){lines=embedded.lines;synced=embedded.synced;}
+                if(lines.isEmpty())lines=readLyrics(song,lyricFiles);
+            }else{
+                lines=readLyrics(song,lyricFiles);
+                if(lines.isEmpty()){
+                    EmbeddedLyrics.Result embedded=readEmbeddedLyrics(song);
+                    if(embedded!=null&&!embedded.isEmpty()){lines=embedded.lines;synced=embedded.synced;}
+                }
             }
             final List<Lyrics.Line> result=lines;
             final boolean timed=synced;

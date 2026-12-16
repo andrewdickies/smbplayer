@@ -379,6 +379,8 @@ public final class MainActivity extends Activity {
     void musicLoopMode(int value){settings.edit().putInt("musicMode",Math.floorMod(value,4)).apply();}
     boolean musicPanesSwapped(){return settings.getBoolean("musicPanesSwapped",false);}
     void musicPanesSwapped(boolean value){settings.edit().putBoolean("musicPanesSwapped",value).apply();}
+    /** Music lyrics source: 0 reads the .lrc file first, 1 reads the embedded tag first; the other is the fallback. */
+    int lyricSource(){return Math.floorMod(settings.getInt("lyricSource",0),2);}
 
     int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
@@ -2312,14 +2314,15 @@ public final class MainActivity extends Activity {
 
     private void showAppSettings() {
         settingsParents.clear(); settingsRenderer=null; settingsPage=true;
-        showItems("设置",new String[]{"续播方式","快进 / 快退步长","默认字幕大小","兼容性设置","检查更新","关于"},choice->{
+        showItems("设置",new String[]{"续播方式","快进 / 快退步长","默认字幕大小","歌词来源","兼容性设置","检查更新","关于"},choice->{
             switch(choice) {
                 case 0:showChoices("续播方式",new String[]{"关闭","自动继续","询问是否继续"},resumeMode(),i->settings.edit().putInt("resumeMode",i).apply());break;
                 case 1:showChoices("快进 / 快退步长",new String[]{"10 秒","30 秒"},seekStep()==30000?1:0,i->settings.edit().putInt("seekStep",i==1?30:10).apply());break;
                 case 2:showSubtitleSize();break;
-                case 3:showCompatibilitySettings();break;
-                case 4:showUpdatePage();break;
-                case 5:showSettingsInfo("关于","smbplayer "+UpdateChecker.currentVersion(this));break;
+                case 3:showChoices("歌词来源",new String[]{"文件歌词（.lrc 优先）","标签歌词（内嵌优先）"},lyricSource(),i->settings.edit().putInt("lyricSource",i).apply());break;
+                case 4:showCompatibilitySettings();break;
+                case 5:showUpdatePage();break;
+                case 6:showSettingsInfo("关于","smbplayer "+UpdateChecker.currentVersion(this));break;
                 default:break;
             }
         });
