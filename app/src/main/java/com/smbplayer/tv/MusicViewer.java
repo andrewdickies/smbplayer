@@ -516,9 +516,6 @@ final class MusicViewer implements AutoCloseable {
         pagerDots.setVisibility(View.GONE);
         pagerDots.setOnClickListener(view -> switchPage(pagerPage==0?1:-1));
         progress.setNextFocusDownId(play.getId());
-        // Direct neighbours in the album column, so Up/Down always walks the column instead of guessing.
-        progress.setNextFocusUpId(volumeBar.getId());
-        volumeBar.setNextFocusDownId(progress.getId());
         volumeBar.setNextFocusLeftId(backButton.getId());
         backButton.setNextFocusRightId(volumeBar.getId());
         lyricsView.setId(View.generateViewId());
@@ -534,11 +531,6 @@ final class MusicViewer implements AutoCloseable {
         });
         queueView.setId(View.generateViewId());
         queueView.setNextFocusDownId(queueButton.getId());
-        queueButton.setOnKeyListener((view,key,event)->{
-            if(key!=KeyEvent.KEYCODE_DPAD_UP||!queueOpen)return false;
-            if(event.getAction()==KeyEvent.ACTION_DOWN)queueView.requestFocusFromTouch();
-            return true;
-        });
         queueView.setAdapter(new BaseAdapter(){
             @Override public int getCount(){return songs.size();}
             @Override public Object getItem(int position){return songs.get(position);}
@@ -699,23 +691,33 @@ final class MusicViewer implements AutoCloseable {
         leftColumn.post(fitPane);
     }
 
-    /** The swap key sits between the columns, so both sides link across it instead of jumping around. */
+    /** The album column walks a fixed vertical chain; the swap key is a stop on it, and Left/Right reach the lyric side. */
     private void linkPaneFocus(){
-        if(narrow)return;
-        View content=contentTab==1?queueView:lyricsView;
         int swap=paneSwap.getId();
-        View albumEdge=controls.getChildCount()>0?(panesSwapped?controls.getChildAt(0):controls.getChildAt(controls.getChildCount()-1)):progress;
-        // One side holds the album, the other the lyrics; the swap key is the bridge between them.
+        if(narrow){
+            // Portrait has no swap bar, so volume and progress stay direct vertical neighbours.
+            volumeBar.setNextFocusDownId(progress.getId());
+            progress.setNextFocusUpId(volumeBar.getId());
+            return;
+        }
+        // Up/Down inside the album column: volume -> swap -> progress -> transport keys, and back up the same way.
+        volumeBar.setNextFocusDownId(swap);
+        paneSwap.setNextFocusUpId(volumeBar.getId());
+        paneSwap.setNextFocusDownId(progress.getId());
+        progress.setNextFocusUpId(swap);
+        progress.setNextFocusDownId(play.getId());
+        View content=contentTab==1?queueView:lyricsView;
+        // Enter the lyric side with the horizontal key pointing towards it: lyrics on the right -> Right, on the left -> Left.
         if(panesSwapped){
-            albumEdge.setNextFocusLeftId(swap);
-            paneSwap.setNextFocusRightId(albumEdge.getId());
             paneSwap.setNextFocusLeftId(content.getId());
+            paneSwap.setNextFocusRightId(View.NO_ID);
             content.setNextFocusRightId(swap);
+            content.setNextFocusLeftId(View.NO_ID);
         }else{
-            albumEdge.setNextFocusRightId(swap);
-            paneSwap.setNextFocusLeftId(albumEdge.getId());
             paneSwap.setNextFocusRightId(content.getId());
+            paneSwap.setNextFocusLeftId(View.NO_ID);
             content.setNextFocusLeftId(swap);
+            content.setNextFocusRightId(View.NO_ID);
         }
     }
 
@@ -961,6 +963,15 @@ final class MusicViewer implements AutoCloseable {
             return true;
         }
         if(queueOpen)return false;
+        // Android's SeekBar eats Up/Down to nudge the value; swallow them and walk the focus chain instead.
+        View focused=host.getCurrentFocus();
+        if((focused==volumeBar||focused==progress)&&(code==KeyEvent.KEYCODE_DPAD_UP||code==KeyEvent.KEYCODE_DPAD_DOWN)){
+            if(down&&event.getRepeatCount()==0){
+                View next=focused.focusSearch(code==KeyEvent.KEYCODE_DPAD_UP?View.FOCUS_UP:View.FOCUS_DOWN);
+                if(next!=null&&next!=focused)next.requestFocus();
+            }
+            return true;
+        }
         // With the cursor inside the lyric panel, Up/Down walk the lines and confirm seeks; Left/Right
         // stay free so the D-pad can still leave the panel.
         if(lyricCursor>=0){
