@@ -137,6 +137,15 @@ public final class MusicPlaybackService extends Service {
     boolean hasQueue(){return !songs.isEmpty();}
     boolean privatePlayback(){return privatePlayback;}
     Source source(){return source;}
+    CIFSContext smbContext(){return context;}
+    void addSidecar(MainActivity.Entry entry){
+        for(MainActivity.Entry existing:sidecars)if(existing.url.equals(entry.url))return;
+        sidecars.add(entry);
+    }
+    void replaceSidecar(MainActivity.Entry removed,MainActivity.Entry added){
+        if(removed!=null)for(int i=sidecars.size()-1;i>=0;i--)if(sidecars.get(i).url.equals(removed.url))sidecars.remove(i);
+        if(added!=null)addSidecar(added);
+    }
     String url(){return songs.isEmpty()?null:songs.get(index).url;}
 
     void playQueue(List<MainActivity.Entry> tracks,List<MainActivity.Entry> lyrics,int selected,Source source,boolean privacy){

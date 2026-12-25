@@ -402,7 +402,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private Button button(String label, Runnable action) {
+    Button button(String label, Runnable action) {
         Button view=new UiButton();
         view.setId(View.generateViewId());
         view.setAllCaps(false);
@@ -548,11 +548,15 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-2, -2); titleParams.leftMargin = dp(14);
         brand.addView(title, titleParams);
         View spacer=new View(this);brand.addView(spacer,new LinearLayout.LayoutParams(0,1,1));
+        Button resume=null;
         if(MusicPlaybackService.current!=null&&MusicPlaybackService.current.hasQueue()
                 &&!MusicPlaybackService.current.privatePlayback()){
-            Button resume=iconButton("music","正在播放",this::resumeMusicPlayback);
+            resume=iconButton("music","正在播放",()->{dashboardFocusKind="resume";resumeMusicPlayback();});
+            // The remote has to be able to land on it: id + explicit chain with the settings key.
+            resume.setId(View.generateViewId());
             brand.addView(resume);
             ((LinearLayout.LayoutParams)resume.getLayoutParams()).setMarginEnd(dp(10));
+            sourceTabs.put("resume",resume);
         }
         Button settingsButton=iconButton("settings","设置",()->{dashboardFocusKind="settings";showAppSettings();});
         settingsButton.setId(View.generateViewId());brand.addView(settingsButton);sourceTabs.put("settings",settingsButton);
@@ -576,8 +580,12 @@ public final class MainActivity extends Activity {
         HomeDashboard dashboardContent=new HomeDashboard(this,cards);
         dashboardContent.setTopFocusId(settingsButton.getId());
         settingsButton.setNextFocusDownId(cards.get(1).getId());
-        settingsButton.setNextFocusLeftId(cards.get(0).getId());
+        settingsButton.setNextFocusLeftId(resume!=null?resume.getId():cards.get(0).getId());
         settingsButton.setNextFocusUpId(settingsButton.getId());settingsButton.setNextFocusRightId(settingsButton.getId());
+        if(resume!=null){
+            resume.setNextFocusUpId(resume.getId());resume.setNextFocusLeftId(resume.getId());
+            resume.setNextFocusRightId(settingsButton.getId());resume.setNextFocusDownId(cards.get(0).getId());
+        }
         android.widget.ScrollView scroll=new android.widget.ScrollView(this){
             @Override protected void onMeasure(int width,int height){dashboardContent.setViewportHeight(View.MeasureSpec.getSize(height));super.onMeasure(width,height);}
         };
@@ -2717,7 +2725,7 @@ public final class MainActivity extends Activity {
         if (playing) hideControls.run();
     }
 
-    private void showPlaybackDialog(AlertDialog dialog) {
+    void showPlaybackDialog(AlertDialog dialog) {
         showPlaybackDialog(dialog, false);
     }
 
